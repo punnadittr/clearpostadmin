@@ -1,4 +1,4 @@
-import { Loader2, Sparkles } from 'lucide-react'
+import { Loader2 } from 'lucide-react'
 import {
     isActiveBackgroundJob,
     parseStoredOverviewRow,
@@ -20,11 +20,11 @@ export function AiTriagePill({
             return (
                 <span
                     className={cn(
-                        'inline-flex items-center gap-1 rounded-full border border-rose-200 bg-rose-50 px-2 py-0.5 text-[11px] font-semibold text-rose-700',
+                        'inline-flex items-center gap-1.5 rounded-full bg-rose-50 px-2 py-0.5 text-[11px] font-medium text-rose-700',
                         className,
                     )}
                 >
-                    <Sparkles className="h-3 w-3 shrink-0" />
+                    <span className="h-1.5 w-1.5 rounded-full bg-rose-500" />
                     ด่วนมาก
                 </span>
             )
@@ -33,11 +33,11 @@ export function AiTriagePill({
             return (
                 <span
                     className={cn(
-                        'inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-800',
+                        'inline-flex items-center gap-1.5 rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-800',
                         className,
                     )}
                 >
-                    <Sparkles className="h-3 w-3 shrink-0" />
+                    <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
                     เร่งด่วน
                 </span>
             )
@@ -46,23 +46,23 @@ export function AiTriagePill({
             return (
                 <span
                     className={cn(
-                        'inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-700',
+                        'inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-700',
                         className,
                     )}
                 >
-                    <Sparkles className="h-3 w-3 shrink-0" />
-                    พร้อมเบื้องต้น
+                    <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                    พร้อมเคลียร์
                 </span>
             )
         }
         return (
             <span
                 className={cn(
-                    'inline-flex items-center gap-1 rounded-full border border-sky-200 bg-sky-50 px-2 py-0.5 text-[11px] font-medium text-sky-700',
+                    'inline-flex items-center gap-1.5 rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600',
                     className,
                 )}
             >
-                <Sparkles className="h-3 w-3 shrink-0" />
+                <span className="h-1.5 w-1.5 rounded-full bg-blue-500" />
                 AI สรุปแล้ว
             </span>
         )
@@ -72,12 +72,12 @@ export function AiTriagePill({
         return (
             <span
                 className={cn(
-                    'inline-flex items-center gap-1 rounded-full border border-sky-200 bg-sky-50 px-2 py-0.5 text-[11px] font-medium text-sky-700',
+                    'inline-flex items-center gap-1.5 rounded-full bg-blue-50 px-2 py-0.5 text-[11px] font-medium text-blue-700',
                     className,
                 )}
             >
                 <Loader2 className="h-3 w-3 shrink-0 animate-spin" />
-                กำลังวิเคราะห์
+                กำลังสรุป
             </span>
         )
     }

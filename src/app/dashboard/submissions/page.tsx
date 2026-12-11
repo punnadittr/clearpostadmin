@@ -1,6 +1,6 @@
 import Link from 'next/link'
 import { redirect } from 'next/navigation'
-import { Inbox, RefreshCw, Search } from 'lucide-react'
+import { Inbox, RefreshCw, Search, X } from 'lucide-react'
 import { UnifiedCasesList } from '@/components/unified-cases-list'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -151,11 +151,11 @@ export default async function SubmissionsPage({
             id: 'all' as const,
             label: 'ทั้งหมด',
             count: totalAll,
-            dotClass: 'bg-slate-900',
+            dotClass: null,
         },
         {
             id: 'assessment' as const,
-            label: 'Import Form',
+            label: 'Import',
             count: totalAssessment,
             dotClass: 'bg-[#1d4ed8]',
         },
@@ -168,168 +168,177 @@ export default async function SubmissionsPage({
     ]
 
     return (
-        <div className="space-y-4 sm:space-y-5">
-            {/* Page Header */}
-            <div className="flex flex-wrap items-start justify-between gap-3">
-                <div className="space-y-1">
-                    <p className="text-xs font-semibold uppercase tracking-widest text-[#1d4ed8]">
-                        Unified Triage Inbox
-                    </p>
-                    <h1 className="text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">
-                        All Cases
+        <div className="space-y-4">
+            {/* Compact Header */}
+            <div className="flex items-center justify-between gap-3">
+                <div className="flex items-baseline gap-2.5">
+                    <h1 className="text-xl font-bold tracking-tight text-slate-900 sm:text-2xl">
+                        เคสทั้งหมด
                     </h1>
-                    <p className="text-sm text-slate-500">
-                        รวมเคสจากทั้ง Import Assessment และ Suvarnabhumi Form เรียงจากใหม่ไปเก่า
-                    </p>
+                    {!fetchError && (
+                        <span className="font-mono text-xs font-medium text-slate-400 tabular-nums">
+                            {activeTotal}
+                        </span>
+                    )}
                 </div>
                 <Button
                     variant="outline"
                     size="sm"
-                    className="h-9 rounded-xl border-slate-200 bg-white"
+                    className="h-9 rounded-xl border-0 bg-white px-3 text-xs text-slate-600 ring-1 ring-slate-900/[0.08] hover:text-slate-900"
                     asChild
                 >
                     <Link href={unifiedCasesUrl({ form, search, page })}>
                         <RefreshCw className="h-3.5 w-3.5" />
-                        Refresh
+                        <span className="hidden sm:inline">รีเฟรช</span>
                     </Link>
                 </Button>
             </div>
 
-            {/* Unified Filter + List Card */}
-            <div className="ops-card overflow-hidden">
-                {/* Mobile-First Segmented Form Filter */}
-                <div className="border-b border-slate-100 bg-slate-50/70 p-3 sm:p-4">
-                    <div
-                        role="tablist"
-                        aria-label="Filter by form source"
-                        className="grid grid-cols-3 gap-1.5 rounded-xl bg-slate-200/70 p-1"
-                    >
-                        {formTabs.map((tab) => {
-                            const active = form === tab.id
-                            return (
-                                <Link
-                                    key={tab.id}
-                                    role="tab"
-                                    aria-selected={active}
-                                    href={unifiedCasesUrl({ form: tab.id, search, page: 1 })}
-                                    className={`flex min-h-[40px] items-center justify-center gap-1.5 rounded-lg px-2 py-1.5 text-xs font-semibold transition-all sm:text-sm ${
-                                        active
-                                            ? 'bg-white text-slate-900 shadow-sm'
-                                            : 'text-slate-600 hover:text-slate-900'
-                                    }`}
-                                >
-                                    <span className={`h-2 w-2 shrink-0 rounded-full ${tab.dotClass}`} />
-                                    <span className="truncate">{tab.label}</span>
-                                    <span
-                                        className={`rounded-md px-1.5 py-0.5 font-mono text-[10px] tabular-nums ${
-                                            active
-                                                ? 'bg-slate-100 text-slate-800'
-                                                : 'bg-slate-200/80 text-slate-600'
-                                        }`}
-                                    >
-                                        {tab.count}
-                                    </span>
-                                </Link>
-                            )
-                        })}
-                    </div>
-
-                    {/* Search Bar */}
-                    <form
-                        action="/dashboard/submissions"
-                        className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-center"
-                    >
-                        {form !== 'all' && <input type="hidden" name="form" value={form} />}
-                        <div className="relative flex-1">
-                            <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-                            <Input
-                                id="cases-search"
-                                name="q"
-                                defaultValue={search}
-                                placeholder="ค้นหาชื่อ, เบอร์/อีเมล, Tracking/AWB หรือรายละเอียดสินค้า..."
-                                maxLength={120}
-                                className="h-11 rounded-xl border-slate-200 bg-white pl-10 text-base sm:h-10 sm:text-sm"
-                            />
-                        </div>
-                        <div className="flex gap-2">
-                            <Button
-                                type="submit"
-                                className="h-11 flex-1 rounded-xl bg-[#0f172a] text-white hover:bg-[#1e293b] sm:h-10 sm:flex-none"
-                            >
-                                ค้นหา
-                            </Button>
-                            {(search || form !== 'all') && (
-                                <Button
-                                    variant="ghost"
-                                    className="h-11 rounded-xl sm:h-10"
-                                    asChild
-                                >
-                                    <Link href="/dashboard/submissions">ล้างตัวกรอง</Link>
-                                </Button>
+            {/* Non-truncating Horizontal Filter Pills */}
+            <div
+                role="tablist"
+                aria-label="Filter by form source"
+                className="flex items-center gap-2 overflow-x-auto pb-0.5"
+            >
+                {formTabs.map((tab) => {
+                    const active = form === tab.id
+                    return (
+                        <Link
+                            key={tab.id}
+                            role="tab"
+                            aria-selected={active}
+                            href={unifiedCasesUrl({ form: tab.id, search, page: 1 })}
+                            className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-3.5 py-2 text-xs font-medium transition-all ${
+                                active
+                                    ? 'bg-[#0f172a] text-white shadow-sm'
+                                    : 'bg-white text-slate-600 ring-1 ring-slate-900/[0.08] hover:text-slate-900'
+                            }`}
+                        >
+                            {tab.dotClass && (
+                                <span className={`h-1.5 w-1.5 rounded-full ${tab.dotClass}`} />
                             )}
-                        </div>
-                    </form>
-                </div>
-
-                <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3 text-xs md:px-5">
-                    <span className="font-semibold text-slate-800 tabular-nums">
-                        {fetchError
-                            ? 'Cases unavailable'
-                            : `${activeTotal} ${activeTotal === 1 ? 'case' : 'cases'}`}
-                    </span>
-                    <span className="text-slate-500">Newest first · Bangkok time</span>
-                </div>
-
-                {fetchError ? (
-                    <div role="alert" className="px-5 py-8 text-sm text-rose-700">
-                        Could not load cases. Please refresh or sign in again.
-                    </div>
-                ) : visibleItems.length === 0 ? (
-                    <div className="flex flex-col items-center gap-3 px-6 py-14 text-center">
-                        <Inbox className="h-9 w-9 text-slate-300" />
-                        <h2 className="font-semibold text-slate-900">
-                            {search || form !== 'all' ? 'ไม่พบเคสที่ตรงกับเงื่อนไข' : 'ยังไม่มีเคสในระบบ'}
-                        </h2>
-                        <p className="max-w-sm text-sm text-slate-500">
-                            {search || form !== 'all'
-                                ? 'ลองเปลี่ยนคำค้นหาหรือเลือกดูจากทุกฟอร์ม'
-                                : 'เคสใหม่จากทั้ง Import Assessment และ Suvarnabhumi จะแสดงที่นี่'}
-                        </p>
-                    </div>
-                ) : (
-                    <UnifiedCasesList items={visibleItems} aiMap={aiMap} />
-                )}
-
-                {!fetchError && activeTotal > UNIFIED_PAGE_SIZE && (
-                    <div className="flex items-center justify-between gap-3 border-t border-slate-100 px-4 py-3.5 md:px-5">
-                        {page > 1 ? (
-                            <Button variant="outline" size="sm" className="h-9 rounded-xl" asChild>
-                                <Link href={unifiedCasesUrl({ form, search, page: page - 1 })}>
-                                    Previous
-                                </Link>
-                            </Button>
-                        ) : (
-                            <Button variant="outline" size="sm" className="h-9 rounded-xl" disabled>
-                                Previous
-                            </Button>
-                        )}
-                        <span className="text-xs font-medium text-slate-500 tabular-nums">
-                            Page {page} of {pages}
-                        </span>
-                        {page < pages ? (
-                            <Button variant="outline" size="sm" className="h-9 rounded-xl" asChild>
-                                <Link href={unifiedCasesUrl({ form, search, page: page + 1 })}>
-                                    Next
-                                </Link>
-                            </Button>
-                        ) : (
-                            <Button variant="outline" size="sm" className="h-9 rounded-xl" disabled>
-                                Next
-                            </Button>
-                        )}
-                    </div>
-                )}
+                            <span>{tab.label}</span>
+                            <span
+                                className={`font-mono text-[11px] tabular-nums ${
+                                    active ? 'text-slate-300' : 'text-slate-400'
+                                }`}
+                            >
+                                {tab.count}
+                            </span>
+                        </Link>
+                    )
+                })}
             </div>
+
+            {/* Single-Row Inline Search Bar */}
+            <form action="/dashboard/submissions" className="flex items-center gap-2">
+                {form !== 'all' && <input type="hidden" name="form" value={form} />}
+                <div className="relative flex-1">
+                    <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                    <Input
+                        id="cases-search"
+                        name="q"
+                        defaultValue={search}
+                        placeholder="ค้นหาชื่อ, เบอร์, Tracking/AWB..."
+                        maxLength={120}
+                        className="h-11 rounded-xl border-0 bg-white pl-10 text-base ring-1 ring-slate-900/[0.08] shadow-[0_1px_2px_rgba(15,23,42,0.04)] sm:h-10 sm:text-sm"
+                    />
+                </div>
+                <Button
+                    type="submit"
+                    aria-label="Search"
+                    className="h-11 w-11 shrink-0 rounded-xl bg-[#0f172a] text-white hover:bg-[#1e293b] sm:h-10 sm:w-auto sm:px-4"
+                >
+                    <Search className="h-4 w-4 sm:hidden" />
+                    <span className="hidden sm:inline">ค้นหา</span>
+                </Button>
+                {(search || form !== 'all') && (
+                    <Button
+                        variant="ghost"
+                        size="icon"
+                        aria-label="Clear filters"
+                        className="h-11 w-11 shrink-0 rounded-xl text-slate-500 hover:bg-white sm:h-10 sm:w-auto sm:px-3"
+                        asChild
+                    >
+                        <Link href="/dashboard/submissions">
+                            <X className="h-4 w-4 sm:hidden" />
+                            <span className="hidden sm:inline">ล้าง</span>
+                        </Link>
+                    </Button>
+                )}
+            </form>
+
+            {/* Cases List (Standalone Mobile Cards / Desktop Table Card) */}
+            {fetchError ? (
+                <div role="alert" className="ops-card px-5 py-8 text-sm text-rose-700">
+                    Could not load cases. Please refresh or sign in again.
+                </div>
+            ) : visibleItems.length === 0 ? (
+                <div className="ops-card flex flex-col items-center gap-3 px-6 py-14 text-center">
+                    <Inbox className="h-9 w-9 text-slate-300" />
+                    <h2 className="font-semibold text-slate-900">
+                        {search || form !== 'all' ? 'ไม่พบเคสที่ตรงกับเงื่อนไข' : 'ยังไม่มีเคสในระบบ'}
+                    </h2>
+                    <p className="max-w-sm text-sm text-slate-500">
+                        {search || form !== 'all'
+                            ? 'ลองเปลี่ยนคำค้นหาหรือเลือกดูจากทุกฟอร์ม'
+                            : 'เคสใหม่จากทั้ง Import Assessment และ Suvarnabhumi จะแสดงที่นี่'}
+                    </p>
+                </div>
+            ) : (
+                <UnifiedCasesList items={visibleItems} aiMap={aiMap} />
+            )}
+
+            {/* Pagination */}
+            {!fetchError && activeTotal > UNIFIED_PAGE_SIZE && (
+                <div className="flex items-center justify-between gap-3 pt-1">
+                    {page > 1 ? (
+                        <Button
+                            variant="outline"
+                            size="sm"
+                            className="h-9 rounded-xl border-0 bg-white ring-1 ring-slate-900/[0.08]"
+                            asChild
+                        >
+                            <Link href={unifiedCasesUrl({ form, search, page: page - 1 })}>
+                                Previous
+                            </Link>
+                        </Button>
+                    ) : (
+                        <Button
+                            variant="outline"
+                            size="sm"
+                            className="h-9 rounded-xl border-0 bg-white ring-1 ring-slate-900/[0.08]"
+                            disabled
+                        >
+                            Previous
+                        </Button>
+                    )}
+                    <span className="text-xs font-medium text-slate-500 tabular-nums">
+                        Page {page} of {pages}
+                    </span>
+                    {page < pages ? (
+                        <Button
+                            variant="outline"
+                            size="sm"
+                            className="h-9 rounded-xl border-0 bg-white ring-1 ring-slate-900/[0.08]"
+                            asChild
+                        >
+                            <Link href={unifiedCasesUrl({ form, search, page: page + 1 })}>
+                                Next
+                            </Link>
+                        </Button>
+                    ) : (
+                        <Button
+                            variant="outline"
+                            size="sm"
+                            className="h-9 rounded-xl border-0 bg-white ring-1 ring-slate-900/[0.08]"
+                            disabled
+                        >
+                            Next
+                        </Button>
+                    )}
+                </div>
+            )}
         </div>
     )
 }

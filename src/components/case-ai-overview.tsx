@@ -93,7 +93,7 @@ const importanceConfig: Record<
         score: 3,
         surface: 'border-indigo-200/80 bg-indigo-50/50',
         badge: 'bg-indigo-100 text-indigo-700 hover:bg-indigo-100 border-transparent',
-        bar: 'bg-[#635bff]',
+        bar: 'bg-[#1d4ed8]',
     },
     medium: {
         label: 'ปานกลาง',
@@ -485,28 +485,28 @@ export function CaseAiOverview({
             <CardContent className="space-y-4 px-4 py-4 sm:space-y-5 sm:px-6 sm:py-5">
                 {loading && (
                     <div className="space-y-4" aria-busy="true">
-                        <div className="space-y-3 rounded-xl border border-[#635bff]/15 bg-[#f8f7ff] p-3.5 sm:p-4">
+                        <div className="space-y-3 rounded-xl border border-blue-200/70 bg-blue-50/50 p-3.5 sm:p-4">
                             <div className="flex items-center justify-between gap-2">
                                 <div className="flex min-w-0 items-center gap-2">
-                                    <Loader2 className="h-4 w-4 shrink-0 animate-spin text-[#635bff]" />
-                                    <span className="truncate text-sm font-medium text-[#32325d]">
+                                    <Loader2 className="h-4 w-4 shrink-0 animate-spin text-[#1d4ed8]" />
+                                    <span className="truncate text-sm font-medium text-slate-900">
                                         {PROGRESS_STEPS[activeStep]}...
                                     </span>
                                 </div>
                                 <div className="flex shrink-0 items-center gap-2 text-xs tabular-nums">
-                                    <span className="text-[#6b7c93]">{elapsedSec}s</span>
-                                    <span className="font-semibold text-[#635bff]">{progressPercent}%</span>
+                                    <span className="text-slate-500">{elapsedSec}s</span>
+                                    <span className="font-semibold text-[#1d4ed8]">{progressPercent}%</span>
                                 </div>
                             </div>
 
-                            <div className="h-2 w-full overflow-hidden rounded-full bg-[#635bff]/10">
+                            <div className="h-2 w-full overflow-hidden rounded-full bg-blue-100">
                                 <div
-                                    className="h-full rounded-full bg-gradient-to-r from-[#635bff] via-indigo-500 to-sky-400 transition-all duration-500"
+                                    className="h-full rounded-full bg-gradient-to-r from-[#0f172a] via-[#1d4ed8] to-[#0284c7] transition-all duration-500"
                                     style={{ width: `${progressPercent}%` }}
                                 />
                             </div>
 
-                            <div className="flex flex-col gap-1 text-[11px] text-[#6b7c93] sm:flex-row sm:items-center sm:justify-between">
+                            <div className="flex flex-col gap-1 text-[11px] text-slate-500 sm:flex-row sm:items-center sm:justify-between">
                                 <span>ปกติใช้เวลาประมาณ 10–25 วินาที</span>
                                 <span>ประมวลผลในเบื้องหลัง (ปิดหน้านี้ได้ ระบบจะบันทึกผลอัตโนมัติ)</span>
                             </div>
@@ -522,8 +522,8 @@ export function CaseAiOverview({
                                                 isDone
                                                     ? 'border-emerald-200 bg-emerald-50/70 text-emerald-700'
                                                     : isCurrent
-                                                      ? 'border-[#635bff]/30 bg-white text-[#635bff] shadow-[0_1px_2px_rgba(99,91,255,0.08)]'
-                                                      : 'border-gray-200/70 bg-white/60 text-[#9aa5b1]'
+                                                      ? 'border-blue-200 bg-white text-[#1d4ed8] shadow-sm'
+                                                      : 'border-slate-200/70 bg-white/60 text-slate-400'
                                             }`}
                                         >
                                             {isDone ? (
@@ -531,7 +531,7 @@ export function CaseAiOverview({
                                             ) : (
                                                 <span
                                                     className={`h-1.5 w-1.5 shrink-0 rounded-full ${
-                                                        isCurrent ? 'animate-pulse bg-[#635bff]' : 'bg-gray-300'
+                                                        isCurrent ? 'animate-pulse bg-[#1d4ed8]' : 'bg-slate-300'
                                                     }`}
                                                 />
                                             )}
@@ -727,7 +727,7 @@ export function CaseAiOverview({
                         {data.overview.clearanceNotes.length > 0 && (
                             <div className="space-y-2 rounded-xl border border-indigo-100 bg-indigo-50/40 p-3.5 sm:p-4">
                                 <h3 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-[#6b7c93]">
-                                    <Lightbulb className="h-3.5 w-3.5 shrink-0 text-[#635bff]" />
+                                    <Lightbulb className="h-3.5 w-3.5 shrink-0 text-[#1d4ed8]" />
                                     ข้อสังเกต / ขั้นตอนถัดไป
                                 </h3>
                                 <ul className="list-disc space-y-1 pl-4 text-sm leading-relaxed text-[#525f7f]">
