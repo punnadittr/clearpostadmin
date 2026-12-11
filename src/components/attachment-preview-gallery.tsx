@@ -17,6 +17,7 @@ import {
     ZoomIn,
     ZoomOut,
 } from 'lucide-react'
+import { PdfCanvasViewer } from '@/components/pdf-canvas-viewer'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
@@ -74,18 +75,15 @@ export function AttachmentPreviewGallery({
     const [zoomed, setZoomed] = useState<boolean>(false)
     const [imageLoadedMap, setImageLoadedMap] = useState<Record<string, boolean>>({})
     const [imageErrorMap, setImageErrorMap] = useState<Record<string, boolean>>({})
-    const [pdfBlobMap, setPdfBlobMap] = useState<Record<string, string>>({})
+    const [pdfBufferMap, setPdfBufferMap] = useState<Record<string, ArrayBuffer>>({})
     const [pdfErrorMap, setPdfErrorMap] = useState<Record<string, { message: string; detail?: string }>>({})
     const [retryNonce, setRetryNonce] = useState<number>(0)
 
-    const blobCacheRef = useRef<Map<string, string>>(new Map())
+    const bufferCacheRef = useRef<Map<string, ArrayBuffer>>(new Map())
 
     useEffect(() => {
-        const cache = blobCacheRef.current
+        const cache = bufferCacheRef.current
         return () => {
-            for (const blobUrl of cache.values()) {
-                URL.revokeObjectURL(blobUrl)
-            }
             cache.clear()
         }
     }, [])
@@ -100,7 +98,7 @@ export function AttachmentPreviewGallery({
 
     useEffect(() => {
         if (!activeUrl || activeKind !== 'pdf') return
-        if (blobCacheRef.current.has(activeUrl)) return
+        if (bufferCacheRef.current.has(activeUrl)) return
 
         const controller = new AbortController()
         let cancelled = false
@@ -125,10 +123,8 @@ export function AttachmentPreviewGallery({
                 if (buffer.byteLength === 0 || (!contentType.includes('application/pdf') && !hasPdfSignature(buffer))) {
                     throw new Error('ไฟล์ที่ได้รับไม่ใช่รูปแบบ PDF ที่ถูกต้อง')
                 }
-                const pdfBlob = new Blob([buffer], { type: 'application/pdf' })
-                const blobUrl = URL.createObjectURL(pdfBlob)
-                blobCacheRef.current.set(activeUrl, blobUrl)
-                setPdfBlobMap((prev) => ({ ...prev, [activeUrl]: blobUrl }))
+                bufferCacheRef.current.set(activeUrl, buffer)
+                setPdfBufferMap((prev) => ({ ...prev, [activeUrl]: buffer }))
                 setPdfErrorMap((prev) => {
                     if (!(activeUrl in prev)) return prev
                     const next = { ...prev }
@@ -159,9 +155,9 @@ export function AttachmentPreviewGallery({
         return <p className="text-sm text-slate-500">{emptyMessage}</p>
     }
 
-    const pdfBlobUrl = active ? pdfBlobMap[active.url] : undefined
+    const pdfBuffer = active ? pdfBufferMap[active.url] : undefined
     const pdfError = active ? pdfErrorMap[active.url] : undefined
-    const pdfLoading = activeKind === 'pdf' && !pdfBlobUrl && !pdfError
+    const pdfLoading = activeKind === 'pdf' && !pdfBuffer && !pdfError
 
     const imageLoaded = active ? Boolean(imageLoadedMap[active.url]) : false
     const imageError = active ? Boolean(imageErrorMap[active.url]) : false
@@ -384,17 +380,21 @@ export function AttachmentPreviewGallery({
                                     </div>
                                 </div>
                             )}
-                            {pdfBlobUrl && (
-                                <>
-                                    <iframe
-                                        src={`${pdfBlobUrl}#view=FitH`}
-                                        title={active.name}
-                                        className="h-[420px] w-full bg-white sm:h-[560px]"
-                                    />
-                                    <p className="border-t border-slate-200/70 bg-white px-3.5 py-2 text-[11px] text-slate-500 sm:hidden">
-                                        หากดูบนมือถือไม่เต็มหน้า สามารถกดปุ่มขยายเต็มจอหรือดาวน์โหลดด้านบนได้
-                                    </p>
-                                </>
+                            {pdfBuffer && (
+                                <PdfCanvasViewer
+                                    data={pdfBuffer}
+                                    fileName={active.name}
+                                    mode="inline"
+                                    onRenderError={(detail) =>
+                                        setPdfErrorMap((prev) => ({
+                                            ...prev,
+                                            [active.url]: {
+                                                message: 'ไม่สามารถแสดงตัวอย่าง PDF ได้ กรุณาดาวน์โหลดหรือเปิดในแท็บใหม่',
+                                                detail,
+                                            },
+                                        }))
+                                    }
+                                />
                             )}
                         </div>
                     )}
@@ -491,11 +491,11 @@ export function AttachmentPreviewGallery({
                                 />
                             </div>
                         )}
-                        {activeKind === 'pdf' && pdfBlobUrl && (
-                            <iframe
-                                src={`${pdfBlobUrl}#view=FitH`}
-                                title={active.name}
-                                className="h-full w-full bg-white"
+                        {activeKind === 'pdf' && pdfBuffer && (
+                            <PdfCanvasViewer
+                                data={pdfBuffer}
+                                fileName={active.name}
+                                mode="fullscreen"
                             />
                         )}
                     </div>
