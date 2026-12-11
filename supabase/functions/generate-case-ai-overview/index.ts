@@ -234,7 +234,12 @@ type ModelAttemptConfig = {
     maxFastRetries: number
 }
 
-function buildAttemptPlan(): ModelAttemptConfig[] {
+function buildAttemptPlan(mode: 'normal' | 'upgrade'): ModelAttemptConfig[] {
+    if (mode === 'upgrade') {
+        return [
+            { model: DEFAULT_GEMINI_MODEL, thinkingLevel: 'HIGH', timeoutMs: 55_000, maxFastRetries: 1 },
+        ]
+    }
     return [
         { model: DEFAULT_GEMINI_MODEL, thinkingLevel: 'HIGH', timeoutMs: 42_000, maxFastRetries: 0 },
         { model: DEFAULT_GEMINI_MODEL, thinkingLevel: 'MEDIUM', timeoutMs: 35_000, maxFastRetries: 0 },
@@ -377,7 +382,7 @@ Deno.serve(async (req: Request) => {
         })
     }
 
-    let body: { case_type?: unknown; case_id?: unknown; job_token?: unknown }
+    let body: { case_type?: unknown; case_id?: unknown; job_token?: unknown; mode?: unknown }
     try {
         body = await req.json()
     } catch {
@@ -390,6 +395,7 @@ Deno.serve(async (req: Request) => {
     const caseType = body.case_type
     const caseId = typeof body.case_id === 'string' ? body.case_id.trim() : ''
     const jobToken = typeof body.job_token === 'string' ? body.job_token.trim() : ''
+    const mode: 'normal' | 'upgrade' = body.mode === 'upgrade' ? 'upgrade' : 'normal'
 
     const validCaseId =
         (caseType === 'submission' && BIGINT_ID_RE.test(caseId)) ||
@@ -415,31 +421,122 @@ Deno.serve(async (req: Request) => {
         auth: { persistSession: false, autoRefreshToken: false },
     })
 
-    const { data: claimed, error: claimError } = await supabaseAdmin
-        .from('case_ai_overviews')
-        .update({
-            status: 'processing',
-            job_token: null,
-            error_message: null,
-            updated_at: new Date().toISOString(),
-        })
-        .eq('case_type', caseType)
-        .eq('case_id', caseId)
-        .eq('job_token', jobToken)
-        .eq('status', 'pending')
-        .select('case_type, case_id')
-        .maybeSingle()
+    let previousUpgradeAttempts = 0
+    if (mode === 'upgrade') {
+        const { data: claimed, error: claimError } = await supabaseAdmin
+            .from('case_ai_overviews')
+            .update({
+                upgrade_status: 'processing',
+                upgrade_token: null,
+                upgrade_updated_at: new Date().toISOString(),
+            })
+            .eq('case_type', caseType)
+            .eq('case_id', caseId)
+            .eq('upgrade_token', jobToken)
+            .eq('upgrade_status', 'pending')
+            .eq('status', 'ready')
+            .select('case_type, case_id, upgrade_attempts')
+            .maybeSingle()
 
-    if (claimError || !claimed) {
-        return new Response(JSON.stringify({ error: 'Unauthorized or already claimed' }), {
-            status: 401,
-            headers: { 'Content-Type': 'application/json' },
-        })
+        if (claimError || !claimed) {
+            return new Response(JSON.stringify({ error: 'Unauthorized or already claimed' }), {
+                status: 401,
+                headers: { 'Content-Type': 'application/json' },
+            })
+        }
+        previousUpgradeAttempts = Number(claimed.upgrade_attempts ?? 0)
+    } else {
+        const { data: claimed, error: claimError } = await supabaseAdmin
+            .from('case_ai_overviews')
+            .update({
+                status: 'processing',
+                job_token: null,
+                error_message: null,
+                updated_at: new Date().toISOString(),
+            })
+            .eq('case_type', caseType)
+            .eq('case_id', caseId)
+            .eq('job_token', jobToken)
+            .eq('status', 'pending')
+            .select('case_type, case_id')
+            .maybeSingle()
+
+        if (claimError || !claimed) {
+            return new Response(JSON.stringify({ error: 'Unauthorized or already claimed' }), {
+                status: 401,
+                headers: { 'Content-Type': 'application/json' },
+            })
+        }
     }
 
     const runBackgroundAnalysis = async () => {
         const startedAt = Date.now()
-        const markFailed = async (message: string) => {
+        const deferUpgrade = async (
+            reason: string,
+            options?: { stopForever?: boolean; delayMinutesOverride?: number },
+        ) => {
+            const nowIso = new Date().toISOString()
+            if (options?.stopForever) {
+                console.log('[ai-overview]', {
+                    caseType,
+                    caseId,
+                    mode: 'upgrade',
+                    stage: 'upgrade_stopped',
+                    reason,
+                    elapsedMs: Date.now() - startedAt,
+                })
+                await supabaseAdmin
+                    .from('case_ai_overviews')
+                    .update({
+                        upgrade_status: null,
+                        upgrade_token: null,
+                        upgrade_next_retry_at: null,
+                        upgrade_updated_at: nowIso,
+                    })
+                    .eq('case_type', caseType)
+                    .eq('case_id', caseId)
+                    .eq('status', 'ready')
+                    .eq('upgrade_status', 'processing')
+                return
+            }
+
+            const nextAttempts = previousUpgradeAttempts + 1
+            const delayMinutes =
+                options?.delayMinutesOverride ??
+                (nextAttempts === 1 ? 5 : nextAttempts === 2 ? 10 : nextAttempts === 3 ? 15 : 30)
+            const nextRetryIso = new Date(Date.now() + delayMinutes * 60_000).toISOString()
+
+            console.log('[ai-overview]', {
+                caseType,
+                caseId,
+                mode: 'upgrade',
+                stage: 'upgrade_deferred',
+                reason,
+                nextAttempts,
+                delayMinutes,
+                elapsedMs: Date.now() - startedAt,
+            })
+
+            await supabaseAdmin
+                .from('case_ai_overviews')
+                .update({
+                    upgrade_status: null,
+                    upgrade_token: null,
+                    upgrade_attempts: nextAttempts,
+                    upgrade_next_retry_at: nextRetryIso,
+                    upgrade_updated_at: nowIso,
+                })
+                .eq('case_type', caseType)
+                .eq('case_id', caseId)
+                .eq('status', 'ready')
+                .eq('upgrade_status', 'processing')
+        }
+
+        const markFailed = async (message: string, options?: { stopForever?: boolean; delayMinutesOverride?: number }) => {
+            if (mode === 'upgrade') {
+                await deferUpgrade(message, options)
+                return
+            }
             console.log('[ai-overview]', {
                 caseType,
                 caseId,
@@ -463,11 +560,13 @@ Deno.serve(async (req: Request) => {
         try {
             geminiKey = (Deno.env.get('GEMINI_API_KEY') || '').trim()
             if (!geminiKey) {
-                await markFailed('ยังไม่ได้ตั้งค่า GEMINI_API_KEY ใน Supabase Edge Function Secrets')
+                await markFailed('ยังไม่ได้ตั้งค่า GEMINI_API_KEY ใน Supabase Edge Function Secrets', {
+                    delayMinutesOverride: 60,
+                })
                 return
             }
 
-            const attemptPlan = buildAttemptPlan()
+            const attemptPlan = buildAttemptPlan(mode)
             const rawMaxPages = Number(Deno.env.get('GEMINI_MAX_PDF_PAGES') || DEFAULT_MAX_PDF_PAGES)
             const maxPdfPages = Number.isFinite(rawMaxPages)
                 ? Math.min(20, Math.max(1, Math.floor(rawMaxPages)))
@@ -489,7 +588,7 @@ Deno.serve(async (req: Request) => {
                     .maybeSingle()
 
                 if (error || !submission) {
-                    await markFailed('ไม่พบข้อมูลเคสในระบบ')
+                    await markFailed('ไม่พบข้อมูลเคสในระบบ', { stopForever: true })
                     return
                 }
 
@@ -530,7 +629,7 @@ Deno.serve(async (req: Request) => {
                     .maybeSingle()
 
                 if (error || !reqRow) {
-                    await markFailed('ไม่พบข้อมูลเคสในระบบ')
+                    await markFailed('ไม่พบข้อมูลเคสในระบบ', { stopForever: true })
                     return
                 }
 
@@ -827,7 +926,9 @@ Deno.serve(async (req: Request) => {
             }
 
             if (authError) {
-                await markFailed('คีย์ Gemini API ไม่ถูกต้องหรือไม่มีสิทธิ์ใช้งาน')
+                await markFailed('คีย์ Gemini API ไม่ถูกต้องหรือไม่มีสิทธิ์ใช้งาน', {
+                    delayMinutesOverride: 60,
+                })
                 return
             }
 
@@ -845,27 +946,54 @@ Deno.serve(async (req: Request) => {
                 return
             }
 
-            await supabaseAdmin
-                .from('case_ai_overviews')
-                .update({
-                    status: 'ready',
-                    overview: winningOverview,
-                    meta: {
-                        model: winningModel,
-                        thinkingLevel: winningThinkingLevel,
-                        generatedAt: new Date().toISOString(),
-                        attachmentsAnalyzed: analyzed,
-                        attachmentsSkipped: skipped,
-                    },
-                    error_message: null,
-                    updated_at: new Date().toISOString(),
-                })
-                .eq('case_type', caseType)
-                .eq('case_id', caseId)
+            if (mode === 'upgrade') {
+                await supabaseAdmin
+                    .from('case_ai_overviews')
+                    .update({
+                        overview: winningOverview,
+                        meta: {
+                            model: winningModel,
+                            thinkingLevel: winningThinkingLevel,
+                            generatedAt: new Date().toISOString(),
+                            attachmentsAnalyzed: analyzed,
+                            attachmentsSkipped: skipped,
+                        },
+                        error_message: null,
+                        upgrade_status: null,
+                        upgrade_token: null,
+                        upgrade_next_retry_at: null,
+                        upgrade_attempts: 0,
+                        upgrade_updated_at: null,
+                        updated_at: new Date().toISOString(),
+                    })
+                    .eq('case_type', caseType)
+                    .eq('case_id', caseId)
+                    .eq('status', 'ready')
+                    .eq('upgrade_status', 'processing')
+            } else {
+                await supabaseAdmin
+                    .from('case_ai_overviews')
+                    .update({
+                        status: 'ready',
+                        overview: winningOverview,
+                        meta: {
+                            model: winningModel,
+                            thinkingLevel: winningThinkingLevel,
+                            generatedAt: new Date().toISOString(),
+                            attachmentsAnalyzed: analyzed,
+                            attachmentsSkipped: skipped,
+                        },
+                        error_message: null,
+                        updated_at: new Date().toISOString(),
+                    })
+                    .eq('case_type', caseType)
+                    .eq('case_id', caseId)
+            }
             console.log('[ai-overview]', {
                 caseType,
                 caseId,
-                stage: 'ready',
+                mode,
+                stage: mode === 'upgrade' ? 'upgraded' : 'ready',
                 model: winningModel,
                 thinkingLevel: winningThinkingLevel,
                 mediaResolution,

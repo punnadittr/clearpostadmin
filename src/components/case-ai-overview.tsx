@@ -23,7 +23,6 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import {
-    DEFAULT_GEMINI_MODEL,
     formatGeminiModelLabel,
     type CaseAiOverviewResponse,
     type CaseAiOverviewStatus,
@@ -444,28 +443,18 @@ export function CaseAiOverview({
         <Card className="ops-card gap-0 overflow-hidden border-slate-200/90 py-0">
             <div className="h-[3px] w-full bg-gradient-to-r from-[#0f172a] via-[#1d4ed8] to-[#0284c7]" />
 
-            <CardHeader className="border-b border-slate-100 bg-slate-50/70 px-4 pb-3 pt-4 sm:px-6 sm:pb-4 sm:pt-5">
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div className="flex min-w-0 items-center gap-3">
-                        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#0f172a] text-white">
-                            <Sparkles className="h-4 w-4" />
-                        </div>
-                        <div className="min-w-0">
-                            <div className="flex flex-wrap items-center gap-2">
-                                <CardTitle className="text-base text-slate-900">AI Overview</CardTitle>
-                                {readiness && (
-                                    <Badge variant="secondary" className={readiness.className}>
-                                        {readiness.label}
-                                    </Badge>
-                                )}
-                            </div>
-                            <p className="text-xs text-slate-500">
-                                วิเคราะห์โดย {formatGeminiModelLabel(data?.meta.model, data?.meta.thinkingLevel)}
-                                {data?.meta.model && data.meta.model !== DEFAULT_GEMINI_MODEL
-                                    ? ' (รุ่นสำรองอัตโนมัติ)'
-                                    : ''}
-                            </p>
-                        </div>
+            <CardHeader className="border-b border-slate-100 bg-slate-50/70 px-3.5 py-2.5 sm:px-5 sm:py-3">
+                <div className="flex items-center justify-between gap-2">
+                    <div className="flex min-w-0 items-center gap-2">
+                        <Sparkles className="h-4 w-4 shrink-0 text-[#1d4ed8]" />
+                        <CardTitle className="shrink-0 text-sm font-semibold text-slate-900 sm:text-[15px]">
+                            AI Overview
+                        </CardTitle>
+                        {readiness && (
+                            <Badge variant="secondary" className={`${readiness.className} px-2 py-0.5 text-[11px]`}>
+                                {readiness.label}
+                            </Badge>
+                        )}
                     </div>
 
                     <Button
@@ -474,10 +463,12 @@ export function CaseAiOverview({
                         size="sm"
                         onClick={() => triggerGeneration(true)}
                         disabled={loading}
-                        className="h-9 shrink-0 gap-1.5 rounded-xl border-slate-200 bg-white px-3 text-xs text-slate-700 hover:bg-slate-50"
+                        aria-label="สรุปใหม่"
+                        title="สรุปใหม่"
+                        className="h-7 w-7 shrink-0 rounded-lg border-slate-200 bg-white p-0 text-xs text-slate-600 hover:bg-slate-50 sm:h-8 sm:w-auto sm:gap-1.5 sm:px-2.5"
                     >
                         <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
-                        สรุปใหม่
+                        <span className="hidden sm:inline">สรุปใหม่</span>
                     </Button>
                 </div>
             </CardHeader>
@@ -761,11 +752,19 @@ export function CaseAiOverview({
                                     </span>
                                 )}
                             </div>
-                            <div className="flex shrink-0 flex-wrap items-center gap-2">
+                            <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                                 <span className="inline-flex items-center gap-1 text-emerald-700">
                                     <Database className="h-3 w-3 shrink-0" />
                                     บันทึกในฐานข้อมูลแล้ว
                                 </span>
+                                <span>·</span>
+                                <span>{formatGeminiModelLabel(data.meta.model, data.meta.thinkingLevel)}</span>
+                                {data.meta.model === 'gemini-3.8-flash' && (
+                                    <>
+                                        <span>·</span>
+                                        <span className="text-amber-700">รออัปเกรดเป็น Hydrogen (High)</span>
+                                    </>
+                                )}
                                 <span>·</span>
                                 <span>อัปเดตเมื่อ {formatBangkokTimestamp(data.meta.generatedAt)}</span>
                             </div>

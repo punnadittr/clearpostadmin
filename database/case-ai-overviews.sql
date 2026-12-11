@@ -12,6 +12,11 @@ create table if not exists public.case_ai_overviews (
     job_token uuid,
     retry_count integer not null default 0,
     next_retry_at timestamptz,
+    upgrade_token uuid,
+    upgrade_status text check (upgrade_status is null or upgrade_status in ('pending', 'processing')),
+    upgrade_next_retry_at timestamptz,
+    upgrade_attempts integer not null default 0,
+    upgrade_updated_at timestamptz,
     created_at timestamptz not null default now(),
     updated_at timestamptz not null default now(),
     primary key (case_type, case_id)
@@ -20,6 +25,10 @@ create table if not exists public.case_ai_overviews (
 create index if not exists idx_case_ai_overviews_retry_queue
     on public.case_ai_overviews (next_retry_at)
     where status in ('failed', 'processing', 'pending');
+
+create index if not exists idx_case_ai_overviews_upgrade_queue
+    on public.case_ai_overviews (upgrade_next_retry_at)
+    where status = 'ready' and (meta->>'model') = 'gemini-3.8-flash';
 
 alter table public.case_ai_overviews enable row level security;
 
@@ -62,7 +71,30 @@ begin
     if new.status = 'ready' then
         new.retry_count := 0;
         new.next_retry_at := null;
+
+        if (new.meta->>'model') = 'gemini-3.8-flash' then
+            if tg_op = 'INSERT'
+               or old.status is distinct from 'ready'
+               or (old.meta->>'model') is distinct from 'gemini-3.8-flash' then
+                new.upgrade_status := null;
+                new.upgrade_token := null;
+                new.upgrade_attempts := 0;
+                new.upgrade_next_retry_at := now() + interval '5 minutes';
+                new.upgrade_updated_at := null;
+            end if;
+        else
+            new.upgrade_status := null;
+            new.upgrade_token := null;
+            new.upgrade_attempts := 0;
+            new.upgrade_next_retry_at := null;
+            new.upgrade_updated_at := null;
+        end if;
     elsif new.status = 'failed' and (tg_op = 'INSERT' or old.status is distinct from 'failed') then
+        new.upgrade_status := null;
+        new.upgrade_token := null;
+        new.upgrade_next_retry_at := null;
+        new.upgrade_updated_at := null;
+
         if coalesce(new.error_message, '') ~ '(ไม่พบข้อมูลเคส|GEMINI_API_KEY|คีย์ Gemini API ไม่ถูกต้อง)' then
             new.next_retry_at := null;
         else
@@ -87,8 +119,13 @@ begin
         new.error_message := null;
         new.updated_at := now();
         new.next_retry_at := null;
+        new.upgrade_status := null;
+        new.upgrade_token := null;
+        new.upgrade_next_retry_at := null;
+        new.upgrade_updated_at := null;
         if current_setting('app.ai_retry_source', true) is distinct from 'cron' then
             new.retry_count := 0;
+            new.upgrade_attempts := 0;
         end if;
     end if;
     return new;
@@ -114,6 +151,21 @@ begin
                 'case_type', new.case_type,
                 'case_id', new.case_id,
                 'job_token', new.job_token::text
+            ),
+            timeout_milliseconds := 10000
+        );
+    elsif new.status = 'ready'
+       and new.upgrade_status = 'pending'
+       and new.upgrade_token is not null
+       and (tg_op = 'INSERT' or old.upgrade_token is distinct from new.upgrade_token) then
+        perform net.http_post(
+            url := 'https://kxyhvogyxocxmozqqsok.supabase.co/functions/v1/generate-case-ai-overview',
+            headers := jsonb_build_object('Content-Type', 'application/json'),
+            body := jsonb_build_object(
+                'case_type', new.case_type,
+                'case_id', new.case_id,
+                'job_token', new.upgrade_token::text,
+                'mode', 'upgrade'
             ),
             timeout_milliseconds := 10000
         );
@@ -232,4 +284,52 @@ select cron.schedule(
     'retry-failed-case-ai-overviews',
     '*/2 * * * *',
     'select private.retry_failed_case_ai_overviews();'
+);
+
+create or replace function private.upgrade_fallback_case_ai_overviews()
+    returns integer
+    language plpgsql
+    security definer
+    set search_path = ''
+as $$
+declare
+    v_queued integer := 0;
+begin
+    with due as (
+        select case_type, case_id, upgrade_status
+        from public.case_ai_overviews
+        where status = 'ready'
+          and (meta->>'model') = 'gemini-3.8-flash'
+          and (
+              (upgrade_status is null and upgrade_next_retry_at is not null and upgrade_next_retry_at <= now())
+              or (upgrade_status in ('pending', 'processing') and coalesce(upgrade_updated_at, updated_at) < now() - interval '4 minutes')
+          )
+        order by coalesce(upgrade_next_retry_at, upgrade_updated_at, updated_at) asc
+        limit 2
+        for update skip locked
+    )
+    update public.case_ai_overviews c
+    set upgrade_status = 'pending',
+        upgrade_token = gen_random_uuid(),
+        upgrade_next_retry_at = null,
+        upgrade_updated_at = now(),
+        upgrade_attempts = case
+            when due.upgrade_status in ('pending', 'processing') then c.upgrade_attempts + 1
+            else c.upgrade_attempts
+        end
+    from due
+    where c.case_type = due.case_type
+      and c.case_id = due.case_id;
+
+    get diagnostics v_queued = row_count;
+    return v_queued;
+end;
+$$;
+
+revoke all on function private.upgrade_fallback_case_ai_overviews() from public, anon, authenticated;
+
+select cron.schedule(
+    'upgrade-38-flash-to-hydrogen-high',
+    '*/5 * * * *',
+    'select private.upgrade_fallback_case_ai_overviews();'
 );
