@@ -2,6 +2,7 @@ import Link from 'next/link'
 import { notFound, redirect } from 'next/navigation'
 import {
     ArrowLeft,
+    ExternalLink,
     FileText,
     Mail,
     MessageCircle,
@@ -11,6 +12,7 @@ import {
 } from 'lucide-react'
 import { AttachmentPreviewGallery } from '@/components/attachment-preview-gallery'
 import { CaseAiOverview } from '@/components/case-ai-overview'
+import { CaseTrackingCard } from '@/components/case-tracking-card'
 import { CopyButton } from '@/components/copy-button'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -21,6 +23,13 @@ import {
     parseStoredOverviewRow,
     type CaseAiOverviewDbRow,
 } from '@/lib/ai-overview'
+import {
+    CASE_TRACKING_SNAPSHOT_COLUMNS,
+    CASE_TRACKING_SNAPSHOTS_TABLE,
+    detectCarrierFromTracking,
+    parseStoredTrackingRow,
+    type CaseTrackingSnapshotDbRow,
+} from '@/lib/shipment-tracking'
 import {
     carriers,
     formatRequestDate,
@@ -72,12 +81,20 @@ export default async function SuvarnabhumiDetailPage({
     }
     if (!request) notFound()
 
-    const { data: aiRow } = await supabase
-        .from(CASE_AI_OVERVIEWS_TABLE)
-        .select(CASE_AI_OVERVIEW_COLUMNS)
-        .eq('case_type', 'suvarnabhumi')
-        .eq('case_id', request.id)
-        .maybeSingle<CaseAiOverviewDbRow>()
+    const [{ data: aiRow }, { data: trackingRow }] = await Promise.all([
+        supabase
+            .from(CASE_AI_OVERVIEWS_TABLE)
+            .select(CASE_AI_OVERVIEW_COLUMNS)
+            .eq('case_type', 'suvarnabhumi')
+            .eq('case_id', request.id)
+            .maybeSingle<CaseAiOverviewDbRow>(),
+        supabase
+            .from(CASE_TRACKING_SNAPSHOTS_TABLE)
+            .select(CASE_TRACKING_SNAPSHOT_COLUMNS)
+            .eq('case_type', 'suvarnabhumi')
+            .eq('case_id', request.id)
+            .maybeSingle<CaseTrackingSnapshotDbRow>(),
+    ])
 
     const initialData = parseStoredOverviewRow(aiRow)
     const initialStatus = initialData
@@ -88,6 +105,13 @@ export default async function SuvarnabhumiDetailPage({
             ? 'failed'
             : null
     const initialError = aiRow?.status === 'failed' ? aiRow.error_message : null
+
+    const detectedCarrier = detectCarrierFromTracking(request.tracking_number, request.carrier)
+    const parsedTracking = parseStoredTrackingRow(trackingRow)
+    const initialTracking =
+        parsedTracking && trackingRow?.tracking_number === detectedCarrier.trackingNumber
+            ? parsedTracking
+            : null
 
     const whatsappDigits = request.whatsapp_number?.replace(/\D/g, '')
     // wa.me requires a country code; never guess it for a locally entered number.
@@ -141,6 +165,19 @@ export default async function SuvarnabhumiDetailPage({
                         {request.tracking_number && (
                             <CopyButton value={request.tracking_number} label="Copy AWB" />
                         )}
+                        {detectedCarrier.trackingUrl && (
+                            <Button
+                                variant="outline"
+                                size="sm"
+                                className="h-9 rounded-lg border-slate-200 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50"
+                                asChild
+                            >
+                                <a href={detectedCarrier.trackingUrl} target="_blank" rel="noopener noreferrer">
+                                    <ExternalLink className="h-3.5 w-3.5" />
+                                    Track ({detectedCarrier.label})
+                                </a>
+                            </Button>
+                        )}
                         {whatsappUrl && (
                             <Button
                                 variant="outline"
@@ -181,6 +218,16 @@ export default async function SuvarnabhumiDetailPage({
                         initialStatus={initialStatus}
                         initialError={initialError}
                     />
+
+                    {detectedCarrier.trackingNumber && request.tracking_number && (
+                        <CaseTrackingCard
+                            endpoint={`/dashboard/suvarnabhumi/${request.id}/tracking`}
+                            trackingNumber={request.tracking_number}
+                            carrierHint={request.carrier}
+                            initialSnapshot={initialTracking}
+                            autoCheckOnMount={request.attachment_paths.length === 0 && !initialTracking}
+                        />
+                    )}
 
                     {/* What's in the shipment */}
                     <section className="ops-card overflow-hidden">

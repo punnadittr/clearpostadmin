@@ -12,6 +12,7 @@ import {
 } from 'lucide-react'
 import { AttachmentPreviewGallery } from '@/components/attachment-preview-gallery'
 import { CaseAiOverview } from '@/components/case-ai-overview'
+import { CaseTrackingCard } from '@/components/case-tracking-card'
 import { CopyButton } from '@/components/copy-button'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -22,6 +23,13 @@ import {
     parseStoredOverviewRow,
     type CaseAiOverviewDbRow,
 } from '@/lib/ai-overview'
+import {
+    CASE_TRACKING_SNAPSHOT_COLUMNS,
+    CASE_TRACKING_SNAPSHOTS_TABLE,
+    detectCarrierFromTracking,
+    parseStoredTrackingRow,
+    type CaseTrackingSnapshotDbRow,
+} from '@/lib/shipment-tracking'
 import { submissionAttachments, submissionLookupColumn } from '@/lib/submission-attachments'
 import {
     formatBangkokDate,
@@ -59,12 +67,20 @@ export default async function SubmissionDetailPage({
         notFound()
     }
 
-    const { data: aiRow } = await supabase
-        .from(CASE_AI_OVERVIEWS_TABLE)
-        .select(CASE_AI_OVERVIEW_COLUMNS)
-        .eq('case_type', 'submission')
-        .eq('case_id', String(submission.id))
-        .maybeSingle<CaseAiOverviewDbRow>()
+    const [{ data: aiRow }, { data: trackingRow }] = await Promise.all([
+        supabase
+            .from(CASE_AI_OVERVIEWS_TABLE)
+            .select(CASE_AI_OVERVIEW_COLUMNS)
+            .eq('case_type', 'submission')
+            .eq('case_id', String(submission.id))
+            .maybeSingle<CaseAiOverviewDbRow>(),
+        supabase
+            .from(CASE_TRACKING_SNAPSHOTS_TABLE)
+            .select(CASE_TRACKING_SNAPSHOT_COLUMNS)
+            .eq('case_type', 'submission')
+            .eq('case_id', String(submission.id))
+            .maybeSingle<CaseTrackingSnapshotDbRow>(),
+    ])
 
     const initialData = parseStoredOverviewRow(aiRow)
     const initialStatus = initialData
@@ -77,6 +93,12 @@ export default async function SubmissionDetailPage({
     const initialError = aiRow?.status === 'failed' ? aiRow.error_message : null
 
     const attachments = submissionAttachments(submission)
+    const detectedCarrier = detectCarrierFromTracking(submission.tracking_number, submission.shipping_carrier)
+    const parsedTracking = parseStoredTrackingRow(trackingRow)
+    const initialTracking =
+        parsedTracking && trackingRow?.tracking_number === detectedCarrier.trackingNumber
+            ? parsedTracking
+            : null
     const statusMeta = getSubmissionStatusMeta(submission.current_status)
     const whatsappDigits = submission.whatsapp_number?.replace(/\D/g, '')
     const whatsappUrl =
@@ -133,6 +155,19 @@ export default async function SubmissionDetailPage({
                         {submission.tracking_number && (
                             <CopyButton value={submission.tracking_number} label="Copy Tracking" />
                         )}
+                        {detectedCarrier.trackingUrl && (
+                            <Button
+                                variant="outline"
+                                size="sm"
+                                className="h-9 rounded-lg border-slate-200 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50"
+                                asChild
+                            >
+                                <a href={detectedCarrier.trackingUrl} target="_blank" rel="noopener noreferrer">
+                                    <ExternalLink className="h-3.5 w-3.5" />
+                                    Track ({detectedCarrier.label})
+                                </a>
+                            </Button>
+                        )}
                         {whatsappUrl && (
                             <Button
                                 variant="outline"
@@ -173,6 +208,16 @@ export default async function SubmissionDetailPage({
                         initialStatus={initialStatus}
                         initialError={initialError}
                     />
+
+                    {detectedCarrier.trackingNumber && submission.tracking_number && (
+                        <CaseTrackingCard
+                            endpoint={`/dashboard/submissions/${submission.id}/tracking`}
+                            trackingNumber={submission.tracking_number}
+                            carrierHint={submission.shipping_carrier}
+                            initialSnapshot={initialTracking}
+                            autoCheckOnMount={attachments.length === 0 && !initialTracking}
+                        />
+                    )}
 
                     {/* Item Description */}
                     <section className="ops-card overflow-hidden">

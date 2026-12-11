@@ -763,6 +763,12 @@ export function CaseAiOverview({
                                 </span>
                                 <span>·</span>
                                 <span>{formatGeminiModelLabel(data.meta.model, data.meta.thinkingLevel)}</span>
+                                {data.meta.trackingChecked && (
+                                    <>
+                                        <span>·</span>
+                                        <span>ตรวจ Tracking แล้ว ({data.meta.trackingChecked.carrierLabel})</span>
+                                    </>
+                                )}
                                 <span>·</span>
                                 <span>อัปเดตเมื่อ {formatBangkokTimestamp(data.meta.generatedAt)}</span>
                             </div>

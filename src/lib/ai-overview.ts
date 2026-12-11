@@ -45,6 +45,12 @@ export type CaseAiOverviewMeta = {
     generatedAt: string
     attachmentsAnalyzed: string[]
     attachmentsSkipped: Array<{ name: string; reason: string }>
+    trackingChecked?: {
+        provider: string
+        status: string
+        carrierLabel: string
+        trackingNumber?: string
+    }
 }
 
 export type CaseAiOverviewResponse = {
@@ -103,6 +109,14 @@ export const caseAiOverviewMetaSchema = z.object({
             reason: z.string(),
         }),
     ),
+    trackingChecked: z
+        .object({
+            provider: z.string().trim().min(1),
+            status: z.string().trim().min(1),
+            carrierLabel: z.string().trim().min(1),
+            trackingNumber: z.string().trim().min(1).optional(),
+        })
+        .optional(),
 })
 
 export function parseCaseAiOverview(rawText: string): CaseAiOverview {
