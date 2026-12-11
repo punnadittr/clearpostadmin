@@ -559,6 +559,9 @@ export function CaseAiOverview({
                             <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600" />
                             <div className="space-y-1">
                                 <p className="font-medium">{error.message}</p>
+                                <p className="text-xs text-rose-700/80">
+                                    ระบบจะลองวิเคราะห์ใหม่อัตโนมัติในเบื้องหลังเป็นระยะ หรือกดลองใหม่ทันทีได้
+                                </p>
                             </div>
                         </div>
                         <Button
