@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { privateDocumentHeaders, privateDocumentResponse } from '@/lib/private-document'
+import { normalizePdfBlobIfNeeded, privateDocumentHeaders, privateDocumentResponse } from '@/lib/private-document'
 import { createClient } from '@/utils/supabase/server'
 import { submissionAttachments, validSubmissionId } from '@/lib/submission-attachments'
 
@@ -24,5 +24,11 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     if (!attachment) return error('File not found.', 404)
     const { data: file, error: fileError } = await supabase.storage.from('evidence').download(attachment.path)
     if (fileError || !file) return error('Could not open this file. Please try again.', 503)
-    return privateDocumentResponse(file, attachment.name, request.nextUrl.searchParams.get('download') === '1')
+    const normalizedFile = await normalizePdfBlobIfNeeded(file, attachment.name)
+    return privateDocumentResponse(
+        normalizedFile,
+        attachment.name,
+        request.nextUrl.searchParams.get('download') === '1',
+        request.nextUrl.searchParams.get('preview') === '1',
+    )
 }

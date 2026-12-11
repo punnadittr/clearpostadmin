@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { privateDocumentHeaders, privateDocumentResponse } from '@/lib/private-document'
+import { normalizePdfBlobIfNeeded, privateDocumentHeaders, privateDocumentResponse } from '@/lib/private-document'
 import { createClient } from '@/utils/supabase/server'
 import { SUVARNABHUMI_BUCKET, SUVARNABHUMI_TABLE, validRequestId } from '@/lib/suvarnabhumi'
 
@@ -31,5 +31,12 @@ export async function GET(request: NextRequest, { params }: {
     if (!path) return error('File not found.', 404)
     const { data: file, error: fileError } = await supabase.storage.from(SUVARNABHUMI_BUCKET).download(path)
     if (fileError || !file) return error('Could not open this file. Please try again.', 503)
-    return privateDocumentResponse(file, data.attachment_names[Number(index)] || `Attachment ${Number(index) + 1}`, request.nextUrl.searchParams.get('download') === '1')
+    const fileName = data.attachment_names[Number(index)] || `Attachment ${Number(index) + 1}`
+    const normalizedFile = await normalizePdfBlobIfNeeded(file, fileName)
+    return privateDocumentResponse(
+        normalizedFile,
+        fileName,
+        request.nextUrl.searchParams.get('download') === '1',
+        request.nextUrl.searchParams.get('preview') === '1',
+    )
 }

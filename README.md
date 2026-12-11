@@ -46,3 +46,11 @@ Files stay in the private `suvarnabhumi-notices` bucket. The authenticated attac
 Database setup snapshots are in `database/suvarnabhumi-admin-read.sql`; the remote migrations `suvarnabhumi_admin_read` and `suvarnabhumi_admin_access_check` have already been applied. Do not rerun the snapshots.
 
 Run the focused access and attachment tests with `node --test tests/suvarnabhumi.test.cjs`, and validate the app with `npm run build`.
+
+## AI Overview
+
+Both case detail pages (`/dashboard/submissions/[id]` and `/dashboard/suvarnabhumi/[id]`) include an **AI Overview** card powered by **Gemini 4 Hydrogen** (`gemini-4-hydrogen`) and persisted in `public.case_ai_overviews` (SQL snapshot in `database/case-ai-overviews.sql`).
+
+- **Automatic background analysis on new cases**: Postgres `AFTER INSERT` triggers on `form_submissions` and `suvarnabhumi_clearance_requests` enqueue a job in `public.case_ai_overviews` (`status = 'pending'`), which dispatches via `pg_net` to the `generate-case-ai-overview` Supabase Edge Function. Set `GEMINI_API_KEY` in Supabase Edge Functions Secrets (optionally `GEMINI_MODEL`, defaulting to `gemini-4-hydrogen`).
+- **Admin app (DB-only + background enqueue)**: Next.js does not call Gemini directly and does not need `GEMINI_API_KEY`. The detail pages prefetch `public.case_ai_overviews` via SSR, and `GET`/`POST` `/ai-overview` routes read from the database or enqueue a background job (`status = 'pending'`) when a case has no overview yet or when **สรุปใหม่** is clicked.
+- Run the AI Overview unit tests with `node --test tests/ai-overview.test.cjs`.

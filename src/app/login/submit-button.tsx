@@ -1,25 +1,25 @@
 'use client'
 
-import { useFormStatus } from "react-dom"
-import { Button } from "@/components/ui/button"
-import { Loader2 } from "lucide-react"
+import { Loader2 } from 'lucide-react'
+import { useFormStatus } from 'react-dom'
+import { Button } from '@/components/ui/button'
 
 export function SubmitButton() {
     const { pending } = useFormStatus()
 
     return (
         <Button
-            className="w-full bg-[#635bff] hover:bg-[#424770] text-white font-semibold h-10 shadow-sm transition-all flex items-center justify-center"
+            className="flex h-11 w-full items-center justify-center rounded-xl bg-[#0f172a] font-semibold text-white shadow-sm transition-all hover:bg-[#1e293b]"
             type="submit"
             disabled={pending}
         >
             {pending ? (
                 <>
                     <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                    Signing In...
+                    Signing in...
                 </>
             ) : (
-                'Sign In'
+                'Sign in'
             )}
         </Button>
     )

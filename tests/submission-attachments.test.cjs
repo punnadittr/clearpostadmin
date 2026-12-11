@@ -6,7 +6,7 @@ function load(relative, imports = {}) {
     const source = fs.readFileSync(path.join(__dirname, '..', relative), 'utf8')
     const code = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
     const module = { exports: {} }
-    vm.runInNewContext(code, { module, exports: module.exports, console, URL, process, ReadableStream, Uint8Array, require: name => imports[name] || require(name) })
+    vm.runInNewContext(code, { module, exports: module.exports, console, URL, process, Blob, ReadableStream, Uint8Array, require: name => imports[name] || require(name) })
     return module.exports
 }
 const helpers = load('src/lib/submission-attachments.ts')
@@ -94,4 +94,27 @@ test('legacy documents above the new upload limit stream intact without a public
     while(true){const item=await reader.read();if(item.done)break;length+=item.value.length;chunks++;last=item.value[item.value.length-1]}
     assert.equal(response.status,200);assert.equal(length,bytes.length);assert.equal(last,2);assert(chunks>1)
     assert.equal(response.headers.get('content-length'),String(bytes.length));assert.equal(response.headers.get('location'),null)
+})
+
+test('preview=1 and parameterized MIME types preserve security headers while avoiding download-manager hijacking', async () => {
+    const paramRes = documentHelpers.privateDocumentResponse(new Blob(['%PDF-1.7'], { type: 'application/pdf; charset=utf-8' }), 'doc.pdf', false)
+    assert.equal(paramRes.headers.get('content-type'), 'application/pdf')
+    assert.match(paramRes.headers.get('content-disposition'), /^inline;/)
+
+    const previewPdf = documentHelpers.privateDocumentResponse(new Blob(['%PDF-1.7'], { type: 'application/pdf' }), 'doc.pdf', false, true)
+    assert.equal(previewPdf.status, 200)
+    assert.equal(previewPdf.headers.get('content-type'), 'application/octet-stream')
+    assert.equal(previewPdf.headers.get('content-disposition'), 'inline')
+    assert.equal(previewPdf.headers.get('cache-control'), 'private, no-store')
+    assert.equal(previewPdf.headers.get('x-content-type-options'), 'nosniff')
+    assert.match(previewPdf.headers.get('content-security-policy'), /sandbox/)
+
+    const previewHtml = documentHelpers.privateDocumentResponse(new Blob(['<script>'], { type: 'text/html' }), 'bad.html', false, true)
+    assert.equal(previewHtml.headers.get('content-type'), 'application/octet-stream')
+    assert.match(previewHtml.headers.get('content-disposition'), /^attachment;/)
+
+    const upgraded = await documentHelpers.normalizePdfBlobIfNeeded(new Blob(['%PDF-1.4\n...'], { type: 'application/octet-stream' }), 'invoice.pdf')
+    assert.equal(upgraded.type, 'application/pdf')
+    const untouched = await documentHelpers.normalizePdfBlobIfNeeded(new Blob(['NOT-A-PDF'], { type: 'application/octet-stream' }), 'invoice.pdf')
+    assert.equal(untouched.type, 'application/octet-stream')
 })
