@@ -87,6 +87,9 @@ test('isActiveBackgroundJob and parseStoredOverviewRow handle DB rows safely', (
     const now = Date.parse('2026-12-11T06:00:00Z')
 
     assert.equal(aiLib.isActiveBackgroundJob({ status: 'pending', updated_at: '2026-12-11T05:59:30Z' }, now), true)
+    assert.equal(aiLib.isActiveBackgroundJob({ status: 'pending', updated_at: '2026-12-11T05:55:00Z' }, now), true)
+    assert.equal(aiLib.isActiveBackgroundJob({ status: 'pending', updated_at: '2026-12-11T05:49:00Z' }, now), false)
+    assert.equal(aiLib.isActiveBackgroundJob({ status: 'processing', updated_at: '2026-12-11T05:57:00Z' }, now), true)
     assert.equal(aiLib.isActiveBackgroundJob({ status: 'processing', updated_at: '2026-12-11T05:55:00Z' }, now), false)
     assert.equal(aiLib.isActiveBackgroundJob({ status: 'ready', updated_at: '2026-12-11T05:59:50Z' }, now), false)
 

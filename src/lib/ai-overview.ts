@@ -4,7 +4,8 @@ export const DEFAULT_GEMINI_MODEL = 'gemini-4-hydrogen'
 export const CASE_AI_OVERVIEWS_TABLE = 'case_ai_overviews'
 export const CASE_AI_OVERVIEW_COLUMNS =
     'case_type,case_id,status,overview,meta,error_message,created_at,updated_at'
-export const STALE_PROCESSING_MS = 2 * 60 * 1000
+export const STALE_PROCESSING_MS = 4 * 60 * 1000
+export const STALE_PENDING_MS = 10 * 60 * 1000
 
 export type MissingInfoItem = {
     field: string
@@ -122,7 +123,8 @@ export function isActiveBackgroundJob(
     if (row.status !== 'pending' && row.status !== 'processing') return false
     const updatedMs = Date.parse(row.updated_at)
     if (!Number.isFinite(updatedMs)) return false
-    return nowMs - updatedMs < STALE_PROCESSING_MS
+    const staleLimitMs = row.status === 'pending' ? STALE_PENDING_MS : STALE_PROCESSING_MS
+    return nowMs - updatedMs < staleLimitMs
 }
 
 export function parseStoredOverviewRow(

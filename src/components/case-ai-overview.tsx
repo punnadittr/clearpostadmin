@@ -32,7 +32,7 @@ import {
 } from '@/lib/ai-overview'
 
 const POLL_INTERVAL_MS = 2500
-const MAX_POLL_ATTEMPTS = 48
+const MAX_POLL_ATTEMPTS = 72
 
 const readinessConfig = {
     ready: {
@@ -498,7 +498,11 @@ export function CaseAiOverview({
                             </div>
 
                             <div className="flex flex-col gap-1 text-[11px] text-slate-500 sm:flex-row sm:items-center sm:justify-between">
-                                <span>ปกติใช้เวลาประมาณ 10–25 วินาที</span>
+                                <span>
+                                    {jobStatus === 'pending'
+                                        ? 'อยู่ในคิวรอวิเคราะห์ (จำกัดไม่เกิน 3 เคสพร้อมกันเพื่อความเสถียร)'
+                                        : 'ปกติใช้เวลาประมาณ 10–25 วินาที'}
+                                </span>
                                 <span>ประมวลผลในเบื้องหลัง (ปิดหน้านี้ได้ ระบบจะบันทึกผลอัตโนมัติ)</span>
                             </div>
 

@@ -30,6 +30,14 @@ create index if not exists idx_case_ai_overviews_upgrade_queue
     on public.case_ai_overviews (upgrade_next_retry_at)
     where status = 'ready' and (meta->>'model') = 'gemini-3.8-flash';
 
+create index if not exists idx_case_ai_overviews_pending_queue
+    on public.case_ai_overviews (updated_at, created_at)
+    where status = 'pending' and job_token is null;
+
+create index if not exists idx_case_ai_overviews_active_slots
+    on public.case_ai_overviews (updated_at)
+    where status = 'processing' or (status = 'pending' and job_token is not null);
+
 alter table public.case_ai_overviews enable row level security;
 
 revoke all on public.case_ai_overviews from public, anon, authenticated;
@@ -59,6 +67,65 @@ create policy case_ai_overviews_admin_update
     using ((select public.can_read_suvarnabhumi_requests()))
     with check ((select public.can_read_suvarnabhumi_requests()));
 
+create or replace function private.drain_case_ai_overview_queue(p_max_concurrent integer default 3)
+    returns integer
+    language plpgsql
+    security definer
+    set search_path = ''
+as $$
+declare
+    v_active integer := 0;
+    v_slots integer := 0;
+    v_dispatched integer := 0;
+begin
+    if current_setting('app.ai_queue_dispatch', true) = '1' then
+        return 0;
+    end if;
+
+    perform pg_advisory_xact_lock(hashtext('case_ai_overviews_dispatch_queue'));
+
+    select count(*)::integer
+    into v_active
+    from public.case_ai_overviews
+    where (status = 'processing' and updated_at >= now() - interval '4 minutes')
+       or (status = 'pending' and job_token is not null and updated_at >= now() - interval '4 minutes')
+       or (status = 'ready' and upgrade_status in ('pending', 'processing') and coalesce(upgrade_updated_at, updated_at) >= now() - interval '4 minutes');
+
+    v_slots := greatest(0, p_max_concurrent - v_active);
+    if v_slots = 0 then
+        return 0;
+    end if;
+
+    perform set_config('app.ai_queue_dispatch', '1', true);
+
+    with next_jobs as (
+        select case_type, case_id
+        from public.case_ai_overviews
+        where status = 'pending'
+          and job_token is null
+        order by updated_at asc, created_at asc
+        limit v_slots
+        for update skip locked
+    )
+    update public.case_ai_overviews c
+    set job_token = gen_random_uuid(),
+        updated_at = now()
+    from next_jobs
+    where c.case_type = next_jobs.case_type
+      and c.case_id = next_jobs.case_id;
+
+    get diagnostics v_dispatched = row_count;
+    perform set_config('app.ai_queue_dispatch', '0', true);
+    return v_dispatched;
+exception
+    when others then
+        perform set_config('app.ai_queue_dispatch', '0', true);
+        raise;
+end;
+$$;
+
+revoke all on function private.drain_case_ai_overview_queue(integer) from public, anon, authenticated;
+
 create or replace function private.prepare_case_ai_overview_job()
     returns trigger
     language plpgsql
@@ -68,6 +135,10 @@ as $$
 declare
     v_next_retry integer;
 begin
+    if current_setting('app.ai_queue_dispatch', true) = '1' then
+        return new;
+    end if;
+
     if new.status = 'ready' then
         new.retry_count := 0;
         new.next_retry_at := null;
@@ -90,6 +161,7 @@ begin
             new.upgrade_updated_at := null;
         end if;
     elsif new.status = 'failed' and (tg_op = 'INSERT' or old.status is distinct from 'failed') then
+        new.job_token := null;
         new.upgrade_status := null;
         new.upgrade_token := null;
         new.upgrade_next_retry_at := null;
@@ -112,10 +184,9 @@ begin
     elsif new.status = 'pending' and (
         tg_op = 'INSERT'
         or old.status is distinct from 'pending'
-        or new.job_token is null
         or old.updated_at is distinct from new.updated_at
     ) then
-        new.job_token := gen_random_uuid();
+        new.job_token := null;
         new.error_message := null;
         new.updated_at := now();
         new.next_retry_at := null;
@@ -169,6 +240,13 @@ begin
             ),
             timeout_milliseconds := 10000
         );
+    elsif current_setting('app.ai_queue_dispatch', true) is distinct from '1'
+       and (
+           (new.status = 'pending' and new.job_token is null)
+           or (tg_op = 'UPDATE' and old.status in ('pending', 'processing') and new.status in ('ready', 'failed'))
+           or (tg_op = 'UPDATE' and old.upgrade_status in ('pending', 'processing') and new.upgrade_status is null)
+       ) then
+        perform private.drain_case_ai_overview_queue(3);
     end if;
     return new;
 exception
@@ -258,7 +336,7 @@ begin
         select case_type, case_id, status
         from public.case_ai_overviews
         where (status = 'failed' and next_retry_at is not null and next_retry_at <= now() and retry_count <= 5)
-           or (status in ('processing', 'pending') and updated_at < now() - interval '4 minutes' and retry_count < 5)
+           or ((status = 'processing' or (status = 'pending' and job_token is not null)) and updated_at < now() - interval '4 minutes' and retry_count < 5)
         order by coalesce(next_retry_at, updated_at) asc
         limit 3
         for update skip locked
@@ -274,6 +352,7 @@ begin
       and c.case_id = due.case_id;
 
     get diagnostics v_retried = row_count;
+    perform private.drain_case_ai_overview_queue(3);
     return v_retried;
 end;
 $$;
@@ -282,7 +361,7 @@ revoke all on function private.retry_failed_case_ai_overviews() from public, ano
 
 select cron.schedule(
     'retry-failed-case-ai-overviews',
-    '*/2 * * * *',
+    '* * * * *',
     'select private.retry_failed_case_ai_overviews();'
 );
 
@@ -294,7 +373,33 @@ create or replace function private.upgrade_fallback_case_ai_overviews()
 as $$
 declare
     v_queued integer := 0;
+    v_active integer := 0;
+    v_slots integer := 0;
 begin
+    perform pg_advisory_xact_lock(hashtext('case_ai_overviews_dispatch_queue'));
+    perform private.drain_case_ai_overview_queue(3);
+
+    if exists (
+        select 1
+        from public.case_ai_overviews
+        where status = 'pending'
+          and job_token is null
+    ) then
+        return 0;
+    end if;
+
+    select count(*)::integer
+    into v_active
+    from public.case_ai_overviews
+    where (status = 'processing' and updated_at >= now() - interval '4 minutes')
+       or (status = 'pending' and job_token is not null and updated_at >= now() - interval '4 minutes')
+       or (status = 'ready' and upgrade_status in ('pending', 'processing') and coalesce(upgrade_updated_at, updated_at) >= now() - interval '4 minutes');
+
+    v_slots := least(2, greatest(0, 3 - v_active));
+    if v_slots = 0 then
+        return 0;
+    end if;
+
     with due as (
         select case_type, case_id, upgrade_status
         from public.case_ai_overviews
@@ -305,7 +410,7 @@ begin
               or (upgrade_status in ('pending', 'processing') and coalesce(upgrade_updated_at, updated_at) < now() - interval '4 minutes')
           )
         order by coalesce(upgrade_next_retry_at, upgrade_updated_at, updated_at) asc
-        limit 2
+        limit v_slots
         for update skip locked
     )
     update public.case_ai_overviews c
