@@ -143,24 +143,11 @@ begin
     if new.status = 'ready' then
         new.retry_count := 0;
         new.next_retry_at := null;
-
-        if (new.meta->>'model') in ('gemini-3.8-flash', 'gemini-3.5-flash-lite') then
-            if tg_op = 'INSERT'
-               or old.status is distinct from 'ready'
-               or (old.meta->>'model') is distinct from (new.meta->>'model') then
-                new.upgrade_status := null;
-                new.upgrade_token := null;
-                new.upgrade_attempts := 0;
-                new.upgrade_next_retry_at := now() + interval '30 minutes';
-                new.upgrade_updated_at := null;
-            end if;
-        else
-            new.upgrade_status := null;
-            new.upgrade_token := null;
-            new.upgrade_attempts := 0;
-            new.upgrade_next_retry_at := null;
-            new.upgrade_updated_at := null;
-        end if;
+        new.upgrade_status := null;
+        new.upgrade_token := null;
+        new.upgrade_attempts := 0;
+        new.upgrade_next_retry_at := null;
+        new.upgrade_updated_at := null;
     elsif new.status = 'failed' and (tg_op = 'INSERT' or old.status is distinct from 'failed') then
         new.job_token := null;
         new.upgrade_status := null;
@@ -449,8 +436,10 @@ $$;
 
 revoke all on function private.upgrade_fallback_case_ai_overviews() from public, anon, authenticated;
 
-select cron.schedule(
-    'upgrade-38-flash-to-hydrogen-high',
-    '*/15 * * * *',
-    'select private.upgrade_fallback_case_ai_overviews();'
-);
+do $$
+begin
+    if exists (select 1 from cron.job where jobname = 'upgrade-38-flash-to-hydrogen-high') then
+        perform cron.unschedule('upgrade-38-flash-to-hydrogen-high');
+    end if;
+end
+$$;
