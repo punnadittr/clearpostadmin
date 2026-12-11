@@ -24,6 +24,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import {
     formatGeminiModelLabel,
+    isFallbackGeminiModel,
     type CaseAiOverviewResponse,
     type CaseAiOverviewStatus,
     type ClearanceDifficultyLevel,
@@ -763,7 +764,7 @@ export function CaseAiOverview({
                                 </span>
                                 <span>·</span>
                                 <span>{formatGeminiModelLabel(data.meta.model, data.meta.thinkingLevel)}</span>
-                                {data.meta.model === 'gemini-3.8-flash' && (
+                                {isFallbackGeminiModel(data.meta.model) && (
                                     <>
                                         <span>·</span>
                                         <span className="text-amber-700">รออัปเกรดเป็น Hydrogen (High)</span>

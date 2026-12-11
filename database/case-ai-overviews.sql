@@ -26,9 +26,10 @@ create index if not exists idx_case_ai_overviews_retry_queue
     on public.case_ai_overviews (next_retry_at)
     where status in ('failed', 'processing', 'pending');
 
+drop index if exists idx_case_ai_overviews_upgrade_queue;
 create index if not exists idx_case_ai_overviews_upgrade_queue
     on public.case_ai_overviews (upgrade_next_retry_at)
-    where status = 'ready' and (meta->>'model') = 'gemini-3.8-flash';
+    where status = 'ready' and (meta->>'model') in ('gemini-3.8-flash', 'gemini-3.5-flash-lite');
 
 create index if not exists idx_case_ai_overviews_pending_queue
     on public.case_ai_overviews (updated_at, created_at)
@@ -67,7 +68,7 @@ create policy case_ai_overviews_admin_update
     using ((select public.can_read_suvarnabhumi_requests()))
     with check ((select public.can_read_suvarnabhumi_requests()));
 
-create or replace function private.drain_case_ai_overview_queue(p_max_concurrent integer default 3)
+create or replace function private.drain_case_ai_overview_queue(p_max_concurrent integer default 2)
     returns integer
     language plpgsql
     security definer
@@ -143,14 +144,14 @@ begin
         new.retry_count := 0;
         new.next_retry_at := null;
 
-        if (new.meta->>'model') = 'gemini-3.8-flash' then
+        if (new.meta->>'model') in ('gemini-3.8-flash', 'gemini-3.5-flash-lite') then
             if tg_op = 'INSERT'
                or old.status is distinct from 'ready'
-               or (old.meta->>'model') is distinct from 'gemini-3.8-flash' then
+               or (old.meta->>'model') is distinct from (new.meta->>'model') then
                 new.upgrade_status := null;
                 new.upgrade_token := null;
                 new.upgrade_attempts := 0;
-                new.upgrade_next_retry_at := now() + interval '5 minutes';
+                new.upgrade_next_retry_at := now() + interval '30 minutes';
                 new.upgrade_updated_at := null;
             end if;
         else
@@ -172,14 +173,25 @@ begin
         else
             v_next_retry := coalesce(case when tg_op = 'UPDATE' then old.retry_count else 0 end, 0) + 1;
             new.retry_count := v_next_retry;
-            new.next_retry_at := case v_next_retry
-                when 1 then now() + interval '2 minutes'
-                when 2 then now() + interval '5 minutes'
-                when 3 then now() + interval '15 minutes'
-                when 4 then now() + interval '30 minutes'
-                when 5 then now() + interval '60 minutes'
-                else null
-            end;
+            if coalesce(new.error_message, '') ~ 'เกินโควต้า' then
+                new.next_retry_at := case v_next_retry
+                    when 1 then now() + interval '15 minutes'
+                    when 2 then now() + interval '30 minutes'
+                    when 3 then now() + interval '60 minutes'
+                    when 4 then now() + interval '180 minutes'
+                    when 5 then now() + interval '360 minutes'
+                    else null
+                end;
+            else
+                new.next_retry_at := case v_next_retry
+                    when 1 then now() + interval '2 minutes'
+                    when 2 then now() + interval '5 minutes'
+                    when 3 then now() + interval '15 minutes'
+                    when 4 then now() + interval '30 minutes'
+                    when 5 then now() + interval '60 minutes'
+                    else null
+                end;
+            end if;
         end if;
     elsif new.status = 'pending' and (
         tg_op = 'INSERT'
@@ -246,7 +258,7 @@ begin
            or (tg_op = 'UPDATE' and old.status in ('pending', 'processing') and new.status in ('ready', 'failed'))
            or (tg_op = 'UPDATE' and old.upgrade_status in ('pending', 'processing') and new.upgrade_status is null)
        ) then
-        perform private.drain_case_ai_overview_queue(3);
+        perform private.drain_case_ai_overview_queue(2);
     end if;
     return new;
 exception
@@ -338,7 +350,7 @@ begin
         where (status = 'failed' and next_retry_at is not null and next_retry_at <= now() and retry_count <= 5)
            or ((status = 'processing' or (status = 'pending' and job_token is not null)) and updated_at < now() - interval '4 minutes' and retry_count < 5)
         order by coalesce(next_retry_at, updated_at) asc
-        limit 3
+        limit 2
         for update skip locked
     )
     update public.case_ai_overviews c
@@ -352,7 +364,7 @@ begin
       and c.case_id = due.case_id;
 
     get diagnostics v_retried = row_count;
-    perform private.drain_case_ai_overview_queue(3);
+    perform private.drain_case_ai_overview_queue(2);
     return v_retried;
 end;
 $$;
@@ -377,7 +389,7 @@ declare
     v_slots integer := 0;
 begin
     perform pg_advisory_xact_lock(hashtext('case_ai_overviews_dispatch_queue'));
-    perform private.drain_case_ai_overview_queue(3);
+    perform private.drain_case_ai_overview_queue(2);
 
     if exists (
         select 1
@@ -395,21 +407,25 @@ begin
        or (status = 'pending' and job_token is not null and updated_at >= now() - interval '4 minutes')
        or (status = 'ready' and upgrade_status in ('pending', 'processing') and coalesce(upgrade_updated_at, updated_at) >= now() - interval '4 minutes');
 
-    v_slots := least(2, greatest(0, 3 - v_active));
-    if v_slots = 0 then
+    if v_active > 0 then
         return 0;
     end if;
+
+    v_slots := 1;
 
     with due as (
         select case_type, case_id, upgrade_status
         from public.case_ai_overviews
         where status = 'ready'
-          and (meta->>'model') = 'gemini-3.8-flash'
+          and (meta->>'model') in ('gemini-3.8-flash', 'gemini-3.5-flash-lite')
+          and upgrade_attempts < 6
           and (
               (upgrade_status is null and upgrade_next_retry_at is not null and upgrade_next_retry_at <= now())
               or (upgrade_status in ('pending', 'processing') and coalesce(upgrade_updated_at, updated_at) < now() - interval '4 minutes')
           )
-        order by coalesce(upgrade_next_retry_at, upgrade_updated_at, updated_at) asc
+        order by
+            case when (meta->>'model') = 'gemini-3.5-flash-lite' then 0 else 1 end asc,
+            coalesce(upgrade_next_retry_at, upgrade_updated_at, updated_at) asc
         limit v_slots
         for update skip locked
     )
@@ -435,6 +451,6 @@ revoke all on function private.upgrade_fallback_case_ai_overviews() from public,
 
 select cron.schedule(
     'upgrade-38-flash-to-hydrogen-high',
-    '*/5 * * * *',
+    '*/15 * * * *',
     'select private.upgrade_fallback_case_ai_overviews();'
 );

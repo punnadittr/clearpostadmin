@@ -3,6 +3,11 @@ import { createClient } from 'npm:@supabase/supabase-js@2'
 import { PDFDocument } from 'npm:pdf-lib@1.17.1'
 
 const DEFAULT_GEMINI_MODEL = 'gemini-4-hydrogen'
+const SECONDARY_GEMINI_MODEL = 'gemini-3.8-flash'
+const TERTIARY_GEMINI_MODEL = 'gemini-3.5-flash-lite'
+const MAX_UPGRADE_ATTEMPTS = 6
+const UPGRADE_QUOTA_COOLDOWN_MINUTES = 240
+const NORMAL_QUOTA_COOLDOWN_MINUTES = 180
 const TOTAL_BUDGET_MS = 120_000
 const MIN_ATTEMPT_TIMEOUT_MS = 10_000
 const MAX_INLINE_ATTACHMENTS = 4
@@ -225,7 +230,7 @@ function formatAttachmentList(analyzed: string[], skipped: Array<{ name: string;
     return `ไฟล์ที่ส่งให้ AI วิเคราะห์: ${analyzedText}\nไฟล์ที่ข้าม: ${skippedText}`
 }
 
-type ThinkingLevel = 'LOW' | 'MEDIUM' | 'HIGH' | 'XHIGH'
+type ThinkingLevel = 'MINIMAL' | 'LOW' | 'MEDIUM' | 'HIGH' | 'XHIGH'
 
 type ModelAttemptConfig = {
     model: string
@@ -237,13 +242,14 @@ type ModelAttemptConfig = {
 function buildAttemptPlan(mode: 'normal' | 'upgrade'): ModelAttemptConfig[] {
     if (mode === 'upgrade') {
         return [
-            { model: DEFAULT_GEMINI_MODEL, thinkingLevel: 'HIGH', timeoutMs: 55_000, maxFastRetries: 1 },
+            { model: DEFAULT_GEMINI_MODEL, thinkingLevel: 'HIGH', timeoutMs: 55_000, maxFastRetries: 0 },
         ]
     }
     return [
-        { model: DEFAULT_GEMINI_MODEL, thinkingLevel: 'HIGH', timeoutMs: 42_000, maxFastRetries: 0 },
-        { model: DEFAULT_GEMINI_MODEL, thinkingLevel: 'MEDIUM', timeoutMs: 35_000, maxFastRetries: 0 },
-        { model: 'gemini-3.8-flash', thinkingLevel: 'HIGH', timeoutMs: 35_000, maxFastRetries: 1 },
+        { model: DEFAULT_GEMINI_MODEL, thinkingLevel: 'HIGH', timeoutMs: 40_000, maxFastRetries: 0 },
+        { model: DEFAULT_GEMINI_MODEL, thinkingLevel: 'MEDIUM', timeoutMs: 30_000, maxFastRetries: 0 },
+        { model: SECONDARY_GEMINI_MODEL, thinkingLevel: 'HIGH', timeoutMs: 30_000, maxFastRetries: 0 },
+        { model: TERTIARY_GEMINI_MODEL, thinkingLevel: 'HIGH', timeoutMs: 30_000, maxFastRetries: 1 },
     ]
 }
 
@@ -471,18 +477,34 @@ Deno.serve(async (req: Request) => {
 
     const runBackgroundAnalysis = async () => {
         const startedAt = Date.now()
+        const cooldownQueuedUpgrades = async (minutes: number) => {
+            if (minutes <= 0) return
+            const cooldownUntilIso = new Date(Date.now() + minutes * 60_000).toISOString()
+            await supabaseAdmin
+                .from('case_ai_overviews')
+                .update({ upgrade_next_retry_at: cooldownUntilIso })
+                .eq('status', 'ready')
+                .is('upgrade_status', null)
+                .not('upgrade_next_retry_at', 'is', null)
+                .lt('upgrade_next_retry_at', cooldownUntilIso)
+        }
+
         const deferUpgrade = async (
             reason: string,
-            options?: { stopForever?: boolean; delayMinutesOverride?: number },
+            options?: { stopForever?: boolean; delayMinutesOverride?: number; pushOtherUpgradesMinutes?: number },
         ) => {
             const nowIso = new Date().toISOString()
-            if (options?.stopForever) {
+            const nextAttempts = previousUpgradeAttempts + 1
+            const shouldStop = Boolean(options?.stopForever) || nextAttempts >= MAX_UPGRADE_ATTEMPTS
+
+            if (shouldStop) {
                 console.log('[ai-overview]', {
                     caseType,
                     caseId,
                     mode: 'upgrade',
                     stage: 'upgrade_stopped',
                     reason,
+                    nextAttempts,
                     elapsedMs: Date.now() - startedAt,
                 })
                 await supabaseAdmin
@@ -490,6 +512,7 @@ Deno.serve(async (req: Request) => {
                     .update({
                         upgrade_status: null,
                         upgrade_token: null,
+                        upgrade_attempts: nextAttempts,
                         upgrade_next_retry_at: null,
                         upgrade_updated_at: nowIso,
                     })
@@ -497,42 +520,47 @@ Deno.serve(async (req: Request) => {
                     .eq('case_id', caseId)
                     .eq('status', 'ready')
                     .eq('upgrade_status', 'processing')
-                return
+            } else {
+                const delayMinutes =
+                    options?.delayMinutesOverride ??
+                    (nextAttempts === 1 ? 15 : nextAttempts === 2 ? 30 : nextAttempts === 3 ? 60 : 120)
+                const nextRetryIso = new Date(Date.now() + delayMinutes * 60_000).toISOString()
+
+                console.log('[ai-overview]', {
+                    caseType,
+                    caseId,
+                    mode: 'upgrade',
+                    stage: 'upgrade_deferred',
+                    reason,
+                    nextAttempts,
+                    delayMinutes,
+                    elapsedMs: Date.now() - startedAt,
+                })
+
+                await supabaseAdmin
+                    .from('case_ai_overviews')
+                    .update({
+                        upgrade_status: null,
+                        upgrade_token: null,
+                        upgrade_attempts: nextAttempts,
+                        upgrade_next_retry_at: nextRetryIso,
+                        upgrade_updated_at: nowIso,
+                    })
+                    .eq('case_type', caseType)
+                    .eq('case_id', caseId)
+                    .eq('status', 'ready')
+                    .eq('upgrade_status', 'processing')
             }
 
-            const nextAttempts = previousUpgradeAttempts + 1
-            const delayMinutes =
-                options?.delayMinutesOverride ??
-                (nextAttempts === 1 ? 5 : nextAttempts === 2 ? 10 : nextAttempts === 3 ? 15 : 30)
-            const nextRetryIso = new Date(Date.now() + delayMinutes * 60_000).toISOString()
-
-            console.log('[ai-overview]', {
-                caseType,
-                caseId,
-                mode: 'upgrade',
-                stage: 'upgrade_deferred',
-                reason,
-                nextAttempts,
-                delayMinutes,
-                elapsedMs: Date.now() - startedAt,
-            })
-
-            await supabaseAdmin
-                .from('case_ai_overviews')
-                .update({
-                    upgrade_status: null,
-                    upgrade_token: null,
-                    upgrade_attempts: nextAttempts,
-                    upgrade_next_retry_at: nextRetryIso,
-                    upgrade_updated_at: nowIso,
-                })
-                .eq('case_type', caseType)
-                .eq('case_id', caseId)
-                .eq('status', 'ready')
-                .eq('upgrade_status', 'processing')
+            if (options?.pushOtherUpgradesMinutes && options.pushOtherUpgradesMinutes > 0) {
+                await cooldownQueuedUpgrades(options.pushOtherUpgradesMinutes)
+            }
         }
 
-        const markFailed = async (message: string, options?: { stopForever?: boolean; delayMinutesOverride?: number }) => {
+        const markFailed = async (
+            message: string,
+            options?: { stopForever?: boolean; delayMinutesOverride?: number; pushOtherUpgradesMinutes?: number },
+        ) => {
             if (mode === 'upgrade') {
                 await deferUpgrade(message, options)
                 return
@@ -774,9 +802,15 @@ Deno.serve(async (req: Request) => {
             let attemptsCount = 0
             let authError = false
             let pendingBackoffMs = 0
+            const rateLimitedModels = new Set<string>()
+            const unavailableModels = new Set<string>()
 
             for (let stepIdx = 0; stepIdx < attemptPlan.length; stepIdx++) {
                 const step = attemptPlan[stepIdx]
+                if (rateLimitedModels.has(step.model) || unavailableModels.has(step.model)) {
+                    continue
+                }
+                pendingBackoffMs = 0
                 const maxAttempts = 1 + step.maxFastRetries
 
                 for (let attempt = 1; attempt <= maxAttempts; attempt++) {
@@ -827,7 +861,8 @@ Deno.serve(async (req: Request) => {
                         const attemptDurationMs = Date.now() - attemptStartedAt
 
                         if (!geminiRes.ok) {
-                            const errSnippet = (await geminiRes.text().catch(() => '')).slice(0, 200)
+                            const errText = await geminiRes.text().catch(() => '')
+                            const errSnippet = errText.slice(0, 200)
                             console.log('[ai-overview]', {
                                 caseType,
                                 caseId,
@@ -846,16 +881,34 @@ Deno.serve(async (req: Request) => {
                                 break
                             }
 
-                            if (geminiRes.status === 503) lastFailureKind = 'high_demand'
-                            else if (geminiRes.status === 429) lastFailureKind = 'quota'
-                            else lastFailureKind = 'api_error'
-
-                            if (geminiRes.status === 400 || geminiRes.status === 404) {
+                            if (geminiRes.status === 429) {
+                                lastFailureKind = 'quota'
+                                rateLimitedModels.add(step.model)
+                                if (
+                                    attempt < maxAttempts &&
+                                    attemptDurationMs < 10_000 &&
+                                    !/PerDay|GenerateRequestsPerDay/i.test(errText)
+                                ) {
+                                    pendingBackoffMs = 2000 + Math.floor(Math.random() * 1200)
+                                    continue
+                                }
                                 break
                             }
 
-                            const isTransient = [429, 500, 502, 503, 504].includes(geminiRes.status)
-                            if (isTransient && attemptDurationMs < 10_000) {
+                            if (geminiRes.status === 404) {
+                                lastFailureKind = 'api_error'
+                                unavailableModels.add(step.model)
+                                break
+                            }
+
+                            if (geminiRes.status === 400) {
+                                lastFailureKind = 'api_error'
+                                break
+                            }
+
+                            lastFailureKind = geminiRes.status === 503 ? 'high_demand' : 'api_error'
+                            const isTransient = [500, 502, 503, 504].includes(geminiRes.status)
+                            if (isTransient && attempt < maxAttempts && attemptDurationMs < 10_000) {
                                 pendingBackoffMs = 2000 + Math.floor(Math.random() * 1200)
                                 continue
                             }
@@ -942,7 +995,14 @@ Deno.serve(async (req: Request) => {
                     api_error: 'ไม่สามารถเชื่อมต่อ Gemini API ได้ในขณะนี้ กรุณากดลองใหม่',
                     network: 'ไม่สามารถเชื่อมต่อ Gemini API ได้ในขณะนี้ กรุณากดลองใหม่',
                 }
-                await markFailed(failureMessages[lastFailureKind])
+                if (mode === 'upgrade' && lastFailureKind === 'quota') {
+                    await markFailed(failureMessages.quota, {
+                        delayMinutesOverride: UPGRADE_QUOTA_COOLDOWN_MINUTES,
+                        pushOtherUpgradesMinutes: UPGRADE_QUOTA_COOLDOWN_MINUTES,
+                    })
+                } else {
+                    await markFailed(failureMessages[lastFailureKind])
+                }
                 return
             }
 
@@ -988,6 +1048,10 @@ Deno.serve(async (req: Request) => {
                     })
                     .eq('case_type', caseType)
                     .eq('case_id', caseId)
+
+                if (winningModel !== DEFAULT_GEMINI_MODEL && rateLimitedModels.has(DEFAULT_GEMINI_MODEL)) {
+                    await cooldownQueuedUpgrades(NORMAL_QUOTA_COOLDOWN_MINUTES)
+                }
             }
             console.log('[ai-overview]', {
                 caseType,

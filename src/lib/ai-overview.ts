@@ -1,6 +1,11 @@
 import { z } from 'zod'
 
 export const DEFAULT_GEMINI_MODEL = 'gemini-4-hydrogen'
+export const FALLBACK_GEMINI_MODELS = new Set(['gemini-3.8-flash', 'gemini-3.5-flash-lite'])
+
+export function isFallbackGeminiModel(model?: string | null): boolean {
+    return FALLBACK_GEMINI_MODELS.has((model ?? '').trim())
+}
 export const CASE_AI_OVERVIEWS_TABLE = 'case_ai_overviews'
 export const CASE_AI_OVERVIEW_COLUMNS =
     'case_type,case_id,status,overview,meta,error_message,created_at,updated_at'

@@ -117,8 +117,15 @@ test('isActiveBackgroundJob and parseStoredOverviewRow handle DB rows safely', (
     assert.equal(aiLib.formatGeminiModelLabel('gemini-3.8-flash'), 'Gemini 3.8 Flash')
     assert.equal(aiLib.formatGeminiModelLabel('gemini-4-neon'), 'Gemini 4 Neon')
     assert.equal(aiLib.formatGeminiModelLabel('gemini-3.5-flash-lite'), 'Gemini 3.5 Flash-Lite')
+    assert.equal(aiLib.formatGeminiModelLabel('gemini-3.5-flash-lite', 'HIGH'), 'Gemini 3.5 Flash-Lite (High)')
     assert.equal(aiLib.formatGeminiModelLabel(null), 'Gemini 4 Hydrogen')
     assert.equal(aiLib.formatGeminiModelLabel('gemini-4-pro-exp'), 'Gemini 4 Pro Exp')
+    assert.equal(aiLib.isFallbackGeminiModel('gemini-3.8-flash'), true)
+    assert.equal(aiLib.isFallbackGeminiModel('gemini-3.5-flash-lite'), true)
+    assert.equal(aiLib.isFallbackGeminiModel('gemini-4-hydrogen'), false)
+    assert.equal(aiLib.isFallbackGeminiModel(null), false)
+    assert.equal(aiLib.isFallbackGeminiModel(undefined), false)
+    assert.equal(aiLib.isFallbackGeminiModel(''), false)
 })
 
 function buildRouteSubject(routeRelative, {
