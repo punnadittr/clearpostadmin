@@ -48,30 +48,29 @@ export function UnifiedCasesList({
 }) {
     return (
         <>
-            {/* Mobile-First Card Rows */}
-            <div className="divide-y divide-slate-100 md:hidden">
+            {/* Mobile-First Elevated Cards */}
+            <div className="space-y-3 bg-slate-100/80 p-3 sm:p-4 md:hidden">
                 {items.map((item) => {
                     const aiRow = aiMap.get(item.key)
                     const aiHeadline = parseStoredOverviewRow(aiRow)?.overview.headline
                     const accentClass =
                         item.caseType === 'suvarnabhumi'
-                            ? 'border-l-[3px] border-l-teal-500'
-                            : 'border-l-[3px] border-l-[#1d4ed8]'
+                            ? 'border-l-teal-500'
+                            : 'border-l-[#1d4ed8]'
 
                     return (
                         <Link
                             key={item.key}
                             href={item.href}
-                            className={`block space-y-2.5 p-4 transition-colors active:bg-slate-50 ${accentClass}`}
+                            className={`block overflow-hidden rounded-2xl border border-slate-200/90 border-l-4 bg-white shadow-[0_1px_3px_rgba(15,23,42,0.06)] transition-all active:scale-[0.99] active:bg-slate-50/80 ${accentClass}`}
                         >
-                            {/* Top Row: Form Badge + ID + AI Pill + Relative Time */}
-                            <div className="flex items-start justify-between gap-2">
+                            {/* Card Header: Form Source + Case ID + Relative Time */}
+                            <div className="flex items-center justify-between gap-2 border-b border-slate-100 bg-slate-50/70 px-3.5 py-2.5">
                                 <div className="flex min-w-0 flex-wrap items-center gap-1.5">
                                     <FormSourceBadge caseType={item.caseType} />
                                     <span className="font-mono text-xs font-semibold text-slate-600">
                                         {item.displayId}
                                     </span>
-                                    <AiTriagePill row={aiRow} />
                                 </div>
                                 <div className="flex shrink-0 items-center gap-1 text-[11px] font-semibold text-slate-700 tabular-nums">
                                     <span>{formatRelativeThaiTime(item.createdAt)}</span>
@@ -79,46 +78,52 @@ export function UnifiedCasesList({
                                 </div>
                             </div>
 
-                            {/* Main Block: Customer + Summary */}
-                            <div className="min-w-0">
-                                <p className="truncate text-[15px] font-semibold text-slate-900">
-                                    {item.fullName}
-                                </p>
-                                <p className="mt-0.5 line-clamp-2 text-xs leading-relaxed text-slate-600">
+                            {/* Card Body: Customer + AI Pill + Summary + Status/Tracking */}
+                            <div className="space-y-2 px-3.5 py-3">
+                                <div className="flex items-start justify-between gap-2">
+                                    <p className="min-w-0 truncate text-[15px] font-bold text-slate-900">
+                                        {item.fullName}
+                                    </p>
+                                    <AiTriagePill row={aiRow} className="shrink-0" />
+                                </div>
+                                <p className="line-clamp-2 text-xs leading-relaxed text-slate-600">
                                     {aiHeadline || item.description}
                                 </p>
+                                {(item.statusLabel || item.trackingNumber) && (
+                                    <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                                        {item.statusLabel && item.statusBadgeClass && (
+                                            <Badge
+                                                variant="outline"
+                                                className={`text-[10px] font-medium ${item.statusBadgeClass}`}
+                                            >
+                                                {item.statusLabel}
+                                            </Badge>
+                                        )}
+                                        {item.trackingNumber && (
+                                            <span className="max-w-[180px] truncate rounded-md bg-slate-100 px-2 py-0.5 font-mono text-[10px] text-slate-700">
+                                                {item.trackingNumber}
+                                            </span>
+                                        )}
+                                    </div>
+                                )}
                             </div>
 
-                            {/* Bottom Meta Row: Carrier/Tracking/Status + Files/Exact Date */}
-                            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500">
-                                <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-                                    <span className="font-medium text-slate-600">
+                            {/* Card Footer: Carrier + Files + Exact Date */}
+                            <div className="flex items-center justify-between gap-2 border-t border-slate-100 bg-slate-50/40 px-3.5 py-2 text-[11px] text-slate-500">
+                                <div className="flex min-w-0 items-center gap-2">
+                                    <span className="truncate font-medium text-slate-600">
                                         {item.carrierLabel}
                                     </span>
-                                    {item.trackingNumber && (
-                                        <span className="max-w-[140px] truncate rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] text-slate-700">
-                                            {item.trackingNumber}
-                                        </span>
-                                    )}
-                                    {item.statusLabel && item.statusBadgeClass && (
-                                        <Badge
-                                            variant="outline"
-                                            className={`text-[10px] font-medium ${item.statusBadgeClass}`}
-                                        >
-                                            {item.statusLabel}
-                                        </Badge>
-                                    )}
-                                </div>
-
-                                <div className="flex shrink-0 items-center gap-2.5 tabular-nums">
                                     {item.attachmentCount > 0 && (
-                                        <span className="inline-flex items-center gap-1 font-medium text-slate-600">
+                                        <span className="inline-flex shrink-0 items-center gap-1 rounded-md bg-slate-100 px-1.5 py-0.5 font-medium text-slate-700 tabular-nums">
                                             <Paperclip className="h-3 w-3" />
                                             {item.attachmentCount}
                                         </span>
                                     )}
-                                    <span>{formatBangkokDate(item.createdAt)}</span>
                                 </div>
+                                <span className="shrink-0 tabular-nums">
+                                    {formatBangkokDate(item.createdAt)}
+                                </span>
                             </div>
                         </Link>
                     )
